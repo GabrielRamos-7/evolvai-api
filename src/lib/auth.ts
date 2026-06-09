@@ -24,7 +24,7 @@ export const auth = betterAuth({
     plugins: [openAPI()],
     advanced:{
         crossSubDomainCookies: {
-            enabled: true
+            enabled: false
         }
     }
 })
