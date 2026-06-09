@@ -137,6 +137,11 @@ app.route({
       const response = await auth.handler(req);
 
       // Forward response to client
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        if (location) return reply.redirect(location, response.status);
+      }
+
       reply.status(response.status);
       response.headers.forEach((value, key) => reply.header(key, value));
       reply.send(response.body ? await response.text() : null);
