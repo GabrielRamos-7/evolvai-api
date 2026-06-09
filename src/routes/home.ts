@@ -1,0 +1,48 @@
+import { FastifyInstance } from "fastify"
+import { ZodTypeProvider } from "fastify-type-provider-zod"
+import { z } from "zod/v4"
+import { ErrorSchema, GetHomeDataSchema } from "../schemas/index.js"
+import { GetHomeData } from "../usecases/get-home-data.js"
+import { fromNodeHeaders } from "better-auth/node"
+import { NotFoundError } from "../errors/index.js"
+import { auth } from "../lib/auth.js"
+
+export const homeRoutes = async (app: FastifyInstance) => {
+    app.withTypeProvider<ZodTypeProvider>().route({
+        method: 'GET',
+        url: '/:date',
+        schema: {
+            operationId: 'getHomeData',
+            tags: ['Home'],
+            summary: 'Get home screen data',
+            params: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
+            response: {
+                200: GetHomeDataSchema,
+                401: ErrorSchema,
+                404: ErrorSchema,
+                500: ErrorSchema,
+            }
+        },
+        handler: async (request, reply) => {
+            try {
+                const session = await auth.api.getSession({
+                    headers: fromNodeHeaders(request.headers)
+                })
+                if (!session) {
+                    return reply.status(401).send({ error: "Unauthorized", code: "UNAUTHORIZED" })
+                }
+                const result = await new GetHomeData().execute({
+                    userId: session.user.id,
+                    date: request.params.date,
+                })
+                return reply.status(200).send(result)
+            } catch (error) {
+                app.log.error(error)
+                if (error instanceof NotFoundError) {
+                    return reply.status(404).send({ error: error.message, code: "NOT_FOUND_ERROR" })
+                }
+                return reply.status(500).send({ error: "internal_server_error", code: "INTERNAL_SERVER_ERROR" })
+            }
+        }
+    })
+}

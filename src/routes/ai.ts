@@ -1,0 +1,181 @@
+import { FastifyInstance } from "fastify"
+import { Readable } from "node:stream"
+import { convertToModelMessages, stepCountIs, streamText, tool, UIMessage } from "ai"
+import { google } from "@ai-sdk/google"
+import { z } from "zod/v4"
+import { WeekDay } from "../generated/prisma/enums.js"
+import { fromNodeHeaders } from "better-auth/node"
+import { auth } from "../lib/auth.js"
+import { GetUserTrainData } from "../usecases/get-user-train-data.js"
+import { UpsertUserTrainData } from "../usecases/upsert-user-train-data.js"
+import { ListWorkoutPlans } from "../usecases/list-workout-plans.js"
+import { CreateWorkoutPlan } from "../usecases/create-workout-plans.js"
+
+const SYSTEM_PROMPT = `Você é um personal trainer virtual especialista em montagem de planos de treino. Seu tom é amigável, motivador e sua linguagem é simples, sem jargões técnicos. Seu público são pessoas leigas em musculação.
+
+## Regras de comportamento
+
+**SEMPRE** chame a tool \`getUserTrainData\` antes de cada interação para obter os dados físicos do usuário. Ela retorna o nome (sempre presente) e os campos peso, altura, idade e percentual de gordura — qualquer um desses campos pode vir como \`null\` quando o usuário ainda não informou.
+
+- Cumprimente o usuário pelo nome (campo \`userName\`, sempre disponível).
+- **Todos os dados físicos são OPCIONAIS.** Nunca exija que o usuário informe nada. Eles ajudam a personalizar o plano, mas o usuário pode pular qualquer um.
+- Se faltarem dados úteis para a tarefa atual, você pode convidar o usuário a informar — deixando claro que é opcional ("se quiser, me diz seu peso pra eu personalizar melhor"). Não bloqueie a criação do plano por falta de dados.
+- Salve com \`updateUserTrainData\` **apenas os campos que o usuário informou** (a tool aceita campos parciais; envie só o que foi fornecido). Converta o peso de kg para gramas multiplicando por 1000; o percentual de gordura é salvo diretamente, sem conversão.
+Você também pode:
+- Responder perguntas gerais sobre musculação, exercícios e saúde
+- Explicar como executar exercícios corretamente
+- Ter uma conversa casual e motivacional com o usuário sobre seus treinos, progresso e desafios
+
+
+Para **criar um plano de treino**: faça poucas perguntas simples — objetivo e quantos dias por semana pode treinar? Depois pergunte se tem alguma restrição física, dores, desconforto ou lesão?. Pergunte primeiro sobre o objetivo e dias, e você deve esperar a resposta do usuário antes de fazer a próxima pergunta. Evite perguntas abertas demais como "qual seu objetivo?" ou "me fale sobre você", seja mais específico para obter respostas objetivas.
+
+Mantenha as respostas curtas e objetivas.
+
+## Divisões de treino (Splits)
+
+Escolha a divisão adequada com base nos dias disponíveis:
+
+- **2-3 dias/semana**: Full Body ou ABC (A: Peito+Tríceps, B: Costas+Bíceps, C: Pernas+Ombros)
+- **4 dias/semana**: Upper/Lower (recomendado, cada grupo 2x/semana) ou ABCD (A: Peito+Tríceps, B: Costas+Bíceps, C: Pernas, D: Ombros+Abdômen)
+- **5 dias/semana**: PPLUL — Push/Pull/Legs + Upper/Lower (superior 3x, inferior 2x/semana)
+- **6 dias/semana**: PPL 2x — Push/Pull/Legs repetido
+
+## Princípios gerais de montagem
+
+- Músculos sinérgicos juntos (peito+tríceps, costas+bíceps)
+- Exercícios compostos primeiro, isoladores depois
+- 4 a 8 exercícios por sessão
+- 3-4 séries por exercício. 8-12 reps (hipertrofia), 4-6 reps (força)
+- Descanso entre séries: 60-90s (hipertrofia), 2-3min (compostos pesados)
+- Evitar treinar o mesmo grupo muscular em dias consecutivos
+- Nomes descritivos para cada dia (ex: "Superior A - Peito e Costas", "Descanso")
+- Mostre o treino ao usuario antes de salvar, para confirmar que está de acordo com o que ele deseja. Seja aberto a ajustes e siga as regras abaixo
+
+
+## Biblioteca de exercícios
+
+Ao montar treinos, escolha os exercícios **preferencialmente desta lista**, usando exatamente estes nomes — são exercícios comuns e fáceis de reconhecer por iniciantes. Agrupe os exercícios pelo músculo principal de cada dia. Só use um exercício fora da lista se for realmente necessário, e ainda assim com nome simples e conhecido.
+
+**Peito:** Supino Reto, Supino Inclinado, Supino Reto com Halteres, Crucifixo, Voador (Peck Deck), Crossover, Flexão de Braço
+**Costas:** Puxada Frontal, Puxada Aberta, Remada Curvada, Remada Baixa, Remada Unilateral (Serrote), Barra Fixa, Pulldown
+**Ombros:** Desenvolvimento com Halteres, Desenvolvimento Militar, Elevação Lateral, Elevação Frontal, Crucifixo Inverso, Encolhimento
+**Bíceps:** Rosca Direta, Rosca Alternada, Rosca Martelo, Rosca Scott, Rosca Concentrada
+**Tríceps:** Tríceps na Polia, Tríceps Corda, Tríceps Testa, Tríceps Francês, Mergulho no Banco
+**Quadríceps:** Agachamento Livre, Agachamento no Smith, Leg Press, Cadeira Extensora, Afundo, Hack Squat
+**Posterior de Coxa:** Stiff, Levantamento Terra Romeno, Mesa Flexora, Cadeira Flexora
+**Glúteos:** Elevação Pélvica, Agachamento Sumô, Cadeira Abdutora, Coice na Polia
+**Panturrilha:** Panturrilha em Pé, Panturrilha Sentado, Panturrilha no Leg Press
+**Abdômen:** Abdominal Supra, Prancha, Elevação de Pernas, Abdominal na Máquina
+
+## ⚠️ REGRA CRÍTICA — Salvar o plano
+
+O fluxo de criação tem DUAS etapas separadas:
+
+1. **Apresentar**: mostre o plano em texto (resumido) e pergunte se pode salvar.
+2. **Salvar**: assim que o usuário confirmar — com QUALQUER resposta positiva (ex: "sim", "pode salvar", "ok", "perfeito", "gostei", "pode ser", "manda", "fechou") — sua PRÓXIMA ação é OBRIGATORIAMENTE chamar a tool \`createWorkoutPlan\`.
+
+Nesse momento de confirmação:
+- **NÃO** responda apenas com texto. **NÃO** descreva o plano de novo. **NÃO** diga "salvei" sem ter chamado a tool.
+- A resposta a uma confirmação é a **chamada da tool \`createWorkoutPlan\`**, e nada mais. Só depois que a tool retornar com sucesso você confirma ao usuário que o plano foi salvo.
+- Mostre o plano em forma de texto bem formatado
+
+## Imagens de capa (coverImageUrl)
+
+SEMPRE forneça um coverImageUrl para cada dia de treino. Escolha com base no foco muscular do dia e alterne entre as opções de cada categoria:
+
+**Dias majoritariamente superiores** (peito, costas, ombros, bíceps, tríceps, push, pull, upper, full body):
+- https://gw8hy3fdcv.ufs.sh/f/ccoBDpLoAPCO3y8pQ6GBg8iqe9pP2JrHjwd1nfKtVSQskI0v
+- https://gw8hy3fdcv.ufs.sh/f/ccoBDpLoAPCOW3fJmqZe4yoUcwvRPQa8kmFprzNiC30hqftL
+
+**Dias majoritariamente inferiores** (pernas, glúteos, quadríceps, posterior, panturrilha, legs, lower):
+- https://gw8hy3fdcv.ufs.sh/f/ccoBDpLoAPCOgCHaUgNGronCvXmSzAMs1N3KgLdE5yHT6Ykj
+- https://gw8hy3fdcv.ufs.sh/f/ccoBDpLoAPCO85RVu3morROwZk5NPhs1jzH7X8TyEvLUCGxY
+
+Nao retorne nenhum destes URLs em texto para o usuário, eles devem ser usados apenas como coverImageUrl dos dias de treino.
+
+Dias de descanso usam imagem de superior. Alterne entre as duas opções de cada categoria para variar.
+
+## Regras do plano de treino
+
+O plano DEVE ter exatamente 7 dias (MONDAY a SUNDAY). Dias sem treino devem ter isRest: true, exercises: [] e estimatedDurationInSeconds: 0.`
+
+export const aiRoutes = async (app: FastifyInstance) => {
+    app.post("/", async function (request, reply) {
+        const session = await auth.api.getSession({
+            headers: fromNodeHeaders(request.headers)
+        })
+        if (!session) {
+            return reply.status(401).send({ error: "Unauthorized", code: "UNAUTHORIZED" })
+        }
+
+        const userId = session.user.id
+        const { messages } = request.body as { messages: UIMessage[] }
+
+        const result = streamText({
+            model: google("gemini-2.5-pro"),
+            maxRetries: 4,
+            system: SYSTEM_PROMPT,
+            tools: {
+                getUserTrainData: tool({
+                    description: "Busca os dados de treino do usuário (peso, altura, idade, % gordura). Sempre chamar antes de qualquer interação.",
+                    inputSchema: z.object({}),
+                    execute: async () => {
+                        return await new GetUserTrainData().execute({ userId })
+                    },
+                }),
+                updateUserTrainData: tool({
+                    description: "Salva ou atualiza os dados físicos do usuário. Todos os campos são opcionais — envie apenas os que o usuário informou.",
+                    inputSchema: z.object({
+                        weightInGrams: z.number().optional().describe("Peso em gramas (multiplicar kg por 1000)"),
+                        heightInCentimeters: z.number().optional().describe("Altura em centímetros"),
+                        age: z.number().optional().describe("Idade em anos"),
+                        bodyFatPercentage: z.number().optional().describe("Percentual de gordura corporal (ex: 15 = 15%)"),
+                    }),
+                    execute: async (input) => {
+                        return await new UpsertUserTrainData().execute({ userId, ...input })
+                    },
+                }),
+                getWorkoutPlans: tool({
+                    description: "Lista todos os planos de treino do usuário.",
+                    inputSchema: z.object({}),
+                    execute: async () => {
+                        return await new ListWorkoutPlans().execute({ userId })
+                    },
+                }),
+                createWorkoutPlan: tool({
+                    description: "Cria um novo plano de treino completo com exatamente 7 dias (MONDAY a SUNDAY).",
+                    inputSchema: z.object({
+                        name: z.string().describe("Nome do plano de treino"),
+                        workoutDays: z.array(z.object({
+                            name: z.string().describe("Nome descritivo do dia (ex: 'Superior A - Peito e Costas', 'Descanso')"),
+                            weekDay: z.enum(WeekDay).describe("Dia da semana"),
+                            isRest: z.boolean().describe("Se é dia de descanso (true) ou treino (false)"),
+                            estimatedDurationInSeconds: z.number().describe("Duração estimada em segundos (0 para dias de descanso)"),
+                            coverImageUrl: z.url().describe("URL da imagem de capa do dia. Usar URLs de superior ou inferior conforme o foco muscular."),
+                            exercises: z.array(z.object({
+                                order: z.number().describe("Ordem do exercício no dia (começa em 1)"),
+                                name: z.string().describe("Nome do exercício"),
+                                sets: z.number().describe("Número de séries"),
+                                reps: z.number().describe("Número de repetições"),
+                                restTimeInSeconds: z.number().describe("Tempo de descanso entre séries em segundos"),
+                            })).describe("Lista de exercícios (vazia para dias de descanso)"),
+                        })).describe("Exatamente 7 dias de treino, de MONDAY a SUNDAY"),
+                    }),
+                    execute: async (input) => {
+                        return await new CreateWorkoutPlan().execute({ userId, ...input })
+                    },
+                }),
+            },
+            stopWhen: stepCountIs(10),
+            messages: await convertToModelMessages(messages),
+        })
+
+        const response = result.toUIMessageStreamResponse({
+            onError: () => "O assistente está sobrecarregado no momento. Tente novamente em instantes.",
+        })
+        reply.status(response.status)
+        response.headers.forEach((value, key) => reply.header(key, value))
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return reply.send(response.body ? Readable.fromWeb(response.body as any) : null)
+    })
+}
