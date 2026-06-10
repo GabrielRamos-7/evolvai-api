@@ -22,9 +22,18 @@ export const auth = betterAuth({
         provider: "postgresql"
     }),
     plugins: [openAPI()],
-    advanced:{
-        crossSubDomainCookies: {
-            enabled: false
-        }
-    }
+    advanced: {
+        // When frontend and API share a parent domain (e.g. app.evolv.app +
+        // api.evolv.app), set COOKIE_DOMAIN=".evolv.app" so the OAuth state and
+        // session cookies are shared across subdomains. Without a shared parent
+        // (e.g. *.onrender.com — a public suffix) browsers refuse to share them.
+        ...(env.COOKIE_DOMAIN
+            ? {
+                  crossSubDomainCookies: {
+                      enabled: true,
+                      domain: env.COOKIE_DOMAIN,
+                  },
+              }
+            : {}),
+    },
 })

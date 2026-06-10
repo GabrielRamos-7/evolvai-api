@@ -15,6 +15,9 @@ const envSchema = z.object({
     GOOGLE_CLIENT_SECRET: z.string(),
     PORT: z.coerce.number().default(3000),
     FRONTEND_URL: url().optional(),
+    // Shared parent domain for cross-subdomain auth cookies, e.g. ".evolv.app".
+    // Leave unset in local dev (cookies stay host-only on localhost).
+    COOKIE_DOMAIN: z.string().optional(),
     NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
 })
 
