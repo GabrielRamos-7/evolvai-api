@@ -136,14 +136,25 @@ app.route({
       // Process authentication request
       const response = await auth.handler(req);
 
-      // Forward response to client
+      // Forward all headers. Set-Cookie must be handled separately: Headers
+      // collapses multiple Set-Cookie values into one comma-joined string,
+      // which corrupts the session cookie. getSetCookie() preserves them as
+      // a proper array so Fastify emits one Set-Cookie header per cookie.
+      const setCookies = response.headers.getSetCookie();
+      response.headers.forEach((value, key) => {
+        if (key.toLowerCase() === "set-cookie") return;
+        reply.header(key, value);
+      });
+      if (setCookies.length > 0) reply.header("set-cookie", setCookies);
+
+      // For OAuth redirects the response is a 3xx that ALSO carries the session
+      // Set-Cookie above — keep those cookies, then redirect.
       if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get('location');
+        const location = response.headers.get("location");
         if (location) return reply.redirect(location, response.status);
       }
 
       reply.status(response.status);
-      response.headers.forEach((value, key) => reply.header(key, value));
       reply.send(response.body ? await response.text() : null);
 
     } catch (error) {
