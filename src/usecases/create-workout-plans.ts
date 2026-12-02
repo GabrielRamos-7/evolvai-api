@@ -42,17 +42,12 @@ export interface OutputDto {
 
 export class CreateWorkoutPlan {
     async execute(dto: InputDto): Promise<OutputDto> {
-        const exisitngWorkoutPlan = await prisma.workoutPlan.findFirst({
-            where: {
-                isActive: true,
-            }
-        })
-        return prisma.$transaction(async (tx) => {if (exisitngWorkoutPlan) {
-            await tx.workoutPlan.update({
-                where: { id: exisitngWorkoutPlan.id },
-                data: { isActive: false }
+        return prisma.$transaction(async (tx) => {
+            await tx.workoutPlan.updateMany({
+                where: { userId: dto.userId, isActive: true },
+                data: { isActive: false },
             })
-        }
+
             const workoutPlan = await tx.workoutPlan.create({
                 data: {
                     userId: dto.userId,
