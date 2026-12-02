@@ -11,6 +11,7 @@ import { ListWorkoutPlans } from "../usecases/list-workout-plans.js";
 import { fromNodeHeaders } from "better-auth/node";
 import { NotFoundError, WorkoutPlanNotActiveError, ConflictError, InvalidWorkoutPlanError } from "../errors/index.js";
 import { auth } from "../lib/auth.js";
+import { getRequestTimeZone } from "../lib/timezone.js";
 
 export const workoutPlanRoutes = async (app: FastifyInstance) => {
     app.withTypeProvider<ZodTypeProvider>().route({
@@ -171,6 +172,7 @@ export const workoutPlanRoutes = async (app: FastifyInstance) => {
                     userId: session.user.id,
                     workoutPlanId: request.params.workoutPlanId,
                     workoutDayId: request.params.workoutDayId,
+                    timeZone: getRequestTimeZone(request),
                 })
                 return reply.status(201).send(result)
             } catch (error) {
@@ -262,6 +264,7 @@ export const workoutPlanRoutes = async (app: FastifyInstance) => {
                     userId: session.user.id,
                     workoutPlanId: request.params.workoutPlanId,
                     workoutDayId: request.params.workoutDayId,
+                    timeZone: getRequestTimeZone(request),
                 })
                 return reply.status(200).send(result)
             } catch (error) {

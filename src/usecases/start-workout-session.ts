@@ -1,14 +1,12 @@
-import dayjs from "dayjs"
-import utc from "dayjs/plugin/utc.js"
 import { prisma } from "../lib/db.js"
 import { NotFoundError, WorkoutPlanNotActiveError, ConflictError } from "../errors/index.js"
-
-dayjs.extend(utc)
+import { DEFAULT_TIME_ZONE, localDateOf } from "../lib/timezone.js"
 
 export interface InputDto {
     userId: string
     workoutPlanId: string
     workoutDayId: string
+    timeZone?: string // IANA timezone of the user, e.g. "America/Sao_Paulo"
 }
 
 export interface OutputDto {
@@ -38,17 +36,13 @@ export class StartWorkoutSession {
         }
 
         // A plan day is a weekly template, so it is trained once per calendar
-        // day, not once ever. Only a session started today blocks a new one;
-        // sessions from earlier weeks must not. Dates are UTC, same as stats.
-        const now = dayjs.utc()
+        // day (in the user's timezone), not once ever. Sessions from earlier
+        // days must not block a new one.
+        const now = new Date()
+        const localDate = localDateOf(now, dto.timeZone ?? DEFAULT_TIME_ZONE)
+
         const existingSession = await prisma.workoutSession.findFirst({
-            where: {
-                workoutDayId: dto.workoutDayId,
-                startedAt: {
-                    gte: now.startOf("day").toDate(),
-                    lte: now.endOf("day").toDate(),
-                },
-            }
+            where: { workoutDayId: dto.workoutDayId, localDate }
         })
 
         if (existingSession) {
@@ -58,7 +52,8 @@ export class StartWorkoutSession {
         const session = await prisma.workoutSession.create({
             data: {
                 workoutDayId: dto.workoutDayId,
-                startedAt: new Date()
+                startedAt: now,
+                localDate,
             }
         })
 

@@ -78,6 +78,8 @@ schema: {
 
 **AI chat** (`src/routes/ai.ts`): `streamText` with a long Portuguese system prompt (persona, split rules, exercise library, cover image URLs) and tools that wrap use cases: `getUserTrainData`, `updateUserTrainData`, `getWorkoutPlans`, `createWorkoutPlan`. Plans created by the AI must have exactly 7 days (MONDAY–SUNDAY; rest days use `isRest: true`, no exercises, duration 0). Tool names are mirrored in the frontend's chat UI labels — keep them in sync.
 
+**Timezones**: Dates are always the *user's* calendar date, never the server's or UTC. The frontend sends the user's IANA timezone in an `x-timezone` header (read with `getRequestTimeZone(request)` from `src/lib/timezone.ts`; invalid/missing → UTC). `WorkoutSession.localDate` (YYYY-MM-DD) is stored when a session starts, computed in that timezone, and is what stats, streaks, the home week view and the "one session per plan day per day" rule use. Never derive a day from `startedAt` with UTC math. `dayjs.utc(dateString)` is fine only as calendar arithmetic on a date string. The `date`/`from`/`to` params of `/home` and `/stats` are the user's local dates, supplied by the client.
+
 **Prisma client**: Generated into `src/generated/prisma/` (gitignored). Import from `../generated/prisma/client.js` / `enums.js`. Singleton in `src/lib/db.ts`.
 
 **Error handling**: Custom error classes in `src/errors/index.ts` (`NotFoundError`, `WorkoutPlanNotActiveError`, `ConflictError`, `InvalidWorkoutPlanError`). Routes catch these and map them to HTTP status codes (404, 422, 409, 400) with a `{ error, code }` body; anything else is a 500. Unauthenticated requests get `401 { error: "Unauthorized", code: "UNAUTHORIZED" }`.
@@ -88,7 +90,7 @@ schema: {
 - `User` owns many `WorkoutPlan`s and has optional training data (`weightInGrams`, `heightInCentimeters`, `age`, `bodyFatPercentage`)
 - `WorkoutPlan` has many `WorkoutDay`s (`isActive` flag — only one active plan per user)
 - `WorkoutDay` (one per `WeekDay`, `isRest`, `estimatedDurationInSeconds`, `coverImageUrl`) has many `WorkoutExercise`s and `WorkoutSession`s
-- `WorkoutSession` has `startedAt` / nullable `completedAt` (timestamptz)
+- `WorkoutSession` has `startedAt` / nullable `completedAt` (timestamptz) and `localDate` (the user's calendar date when it started, see Timezones)
 - `Session`, `Account`, `Verification` are better-auth tables
 - All relations cascade on delete
 

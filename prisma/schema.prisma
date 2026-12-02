@@ -87,6 +87,10 @@ model WorkoutSession {
   workoutDay   WorkoutDay @relation(fields: [workoutDayId], references: [id], onDelete: Cascade)
   startedAt    DateTime   @db.Timestamptz()
   completedAt  DateTime?  @db.Timestamptz()
+  // Calendar date (YYYY-MM-DD) the session started on, in the user's timezone
+  // at that moment. Stats, streaks and the "one session per day" rule use this
+  // instead of the UTC date so they are correct in any timezone.
+  localDate    String
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 }

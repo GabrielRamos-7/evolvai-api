@@ -1,14 +1,12 @@
-import dayjs from "dayjs"
-import utc from "dayjs/plugin/utc.js"
 import { prisma } from "../lib/db.js"
 import { NotFoundError } from "../errors/index.js"
-
-dayjs.extend(utc)
+import { DEFAULT_TIME_ZONE, localDateOf } from "../lib/timezone.js"
 
 export interface InputDto {
     userId: string
     workoutPlanId: string
     workoutDayId: string
+    timeZone?: string // IANA timezone used to format session dates
 }
 
 export interface OutputDto {
@@ -57,6 +55,8 @@ export class GetWorkoutDay {
             throw new NotFoundError("Workout day not found")
         }
 
+        const timeZone = dto.timeZone ?? DEFAULT_TIME_ZONE
+
         return {
             id: day.id,
             name: day.name,
@@ -76,8 +76,9 @@ export class GetWorkoutDay {
             sessions: day.sessions.map(s => ({
                 id: s.id,
                 workoutDayId: s.workoutDayId,
-                startedAt: dayjs.utc(s.startedAt).format('YYYY-MM-DD'),
-                completedAt: s.completedAt ? dayjs.utc(s.completedAt).format('YYYY-MM-DD') : undefined,
+                // The stored local date is authoritative for when it started.
+                startedAt: s.localDate,
+                completedAt: s.completedAt ? localDateOf(s.completedAt, timeZone) : undefined,
             })),
         }
     }

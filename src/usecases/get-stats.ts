@@ -2,8 +2,14 @@ import dayjs from "dayjs"
 import utc from "dayjs/plugin/utc.js"
 import { prisma } from "../lib/db.js"
 import { WeekDay } from "../generated/prisma/enums.js"
+import { DEFAULT_TIME_ZONE, localDateOf, todayIn } from "../lib/timezone.js"
 
 dayjs.extend(utc)
+
+// NOTE on dates: every date here is a plain calendar date string (YYYY-MM-DD)
+// in the USER's timezone. Sessions store that date in `localDate` when they
+// start. `dayjs.utc(dateString)` is used only as calendar arithmetic (add a
+// day, get the weekday of that date), which does not depend on any timezone.
 
 const DAY_MAP: Record<number, WeekDay> = {
     0: WeekDay.SUNDAY,
@@ -17,8 +23,9 @@ const DAY_MAP: Record<number, WeekDay> = {
 
 export interface InputDto {
     userId: string
-    from: string // YYYY-MM-DD
-    to: string   // YYYY-MM-DD
+    from: string // YYYY-MM-DD, user's local calendar date
+    to: string   // YYYY-MM-DD, user's local calendar date
+    timeZone?: string // IANA timezone of the user, e.g. "Asia/Tokyo"
 }
 
 export interface OutputDto {
@@ -31,13 +38,13 @@ export interface OutputDto {
 
 export class GetStats {
     async execute(dto: InputDto): Promise<OutputDto> {
-        const fromDate = dayjs.utc(dto.from).startOf('day').toDate()
-        const toDate = dayjs.utc(dto.to).endOf('day').toDate()
+        const timeZone = dto.timeZone ?? DEFAULT_TIME_ZONE
 
         const [sessions, activePlan] = await Promise.all([
             prisma.workoutSession.findMany({
                 where: {
-                    startedAt: { gte: fromDate, lte: toDate },
+                    // ISO dates sort lexicographically, so string range works.
+                    localDate: { gte: dto.from, lte: dto.to },
                     workoutDay: { workoutPlan: { userId: dto.userId } }
                 }
             }),
@@ -50,7 +57,7 @@ export class GetStats {
         // consistencyByDay — only days with sessions
         const consistencyByDay: OutputDto['consistencyByDay'] = {}
         for (const session of sessions) {
-            const key = dayjs.utc(session.startedAt).format('YYYY-MM-DD')
+            const key = session.localDate
             if (!consistencyByDay[key]) {
                 consistencyByDay[key] = { workoutDayStarted: false, workoutDayCompleted: false }
             }
@@ -66,7 +73,7 @@ export class GetStats {
         const completedDays = new Set(
             sessions
                 .filter(s => s.completedAt != null)
-                .map(s => dayjs.utc(s.startedAt).format('YYYY-MM-DD'))
+                .map(s => s.localDate)
         )
 
         // conclusionRate — of the scheduled days that were due, how many were completed.
@@ -78,12 +85,15 @@ export class GetStats {
                 activePlan.workoutDays.filter(d => !d.isRest).map(d => d.weekDay)
             )
             // Don't count scheduled days that fell before the plan existed.
-            const planStart = dayjs.utc(activePlan.createdAt).startOf('day')
-            const from = dayjs.utc(dto.from)
-            let cursor = from.isAfter(planStart) ? from : planStart
-            const today = dayjs.utc()
-            const end = dayjs.utc(dto.to).isBefore(today, 'day') ? dayjs.utc(dto.to) : today
-            while (cursor.isBefore(end) || cursor.isSame(end, 'day')) {
+            const planStart = localDateOf(activePlan.createdAt, timeZone)
+            const start = dto.from > planStart ? dto.from : planStart
+            // Don't count days that haven't happened yet (today in the user's timezone).
+            const today = todayIn(timeZone)
+            const end = dto.to < today ? dto.to : today
+
+            let cursor = dayjs.utc(start)
+            const last = dayjs.utc(end)
+            while (!cursor.isAfter(last, 'day')) {
                 if (planWeekDays.has(DAY_MAP[cursor.day()])) {
                     plannedDaysCount++
                     if (completedDays.has(cursor.format('YYYY-MM-DD'))) completedPlannedDaysCount++
@@ -111,12 +121,10 @@ export class GetStats {
                     completedAt: { not: null },
                     workoutDay: { workoutPlan: { userId: dto.userId } }
                 },
-                select: { startedAt: true }
+                select: { localDate: true }
             })
 
-            const completedDates = new Set(
-                completedSessions.map(s => dayjs.utc(s.startedAt).format('YYYY-MM-DD'))
-            )
+            const completedDates = new Set(completedSessions.map(s => s.localDate))
 
             let cursor = dayjs.utc(dto.to)
             for (let i = 0; i < 365; i++) {

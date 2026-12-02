@@ -18,7 +18,7 @@ const DAY_MAP: Record<number, WeekDay> = {
 
 export interface InputDto {
     userId: string
-    date: string // YYYY-MM-DD
+    date: string // YYYY-MM-DD — the user's local calendar date ("today" for them)
 }
 
 export interface OutputDto {
@@ -73,13 +73,15 @@ export class GetHomeData {
             }
             : null
 
-        // 3. consistencyByDay — find Sunday of this week
-        const weekStart = parsedDate.startOf('week').toDate() // Sunday 00:00:00 UTC
-        const weekEnd = parsedDate.endOf('week').toDate()     // Saturday 23:59:59 UTC
+        // 3. consistencyByDay — Sunday..Saturday of the week containing `date`.
+        // `date` is the user's local calendar date, and sessions carry the local
+        // date they started on, so this is a plain string match (no timezone math).
+        const weekStartKey = parsedDate.startOf('week').format('YYYY-MM-DD')
+        const weekEndKey = parsedDate.endOf('week').format('YYYY-MM-DD')
 
         const weeklySessions = await prisma.workoutSession.findMany({
             where: {
-                startedAt: { gte: weekStart, lte: weekEnd },
+                localDate: { gte: weekStartKey, lte: weekEndKey },
                 workoutDay: { workoutPlan: { userId: dto.userId } }
             }
         })
@@ -88,12 +90,8 @@ export class GetHomeData {
         for (let i = 0; i < 7; i++) {
             const day = parsedDate.startOf('week').add(i, 'day')
             const key = day.format('YYYY-MM-DD')
-            const dayStart = day.toDate()
-            const dayEnd = day.endOf('day').toDate()
 
-            const daySessions = weeklySessions.filter(s =>
-                s.startedAt >= dayStart && s.startedAt <= dayEnd
-            )
+            const daySessions = weeklySessions.filter(s => s.localDate === key)
 
             consistencyByDay[key] = {
                 workoutDayStarted: daySessions.length > 0,
@@ -111,12 +109,10 @@ export class GetHomeData {
                 completedAt: { not: null },
                 workoutDay: { workoutPlan: { userId: dto.userId } }
             },
-            select: { startedAt: true }
+            select: { localDate: true }
         })
 
-        const completedDates = new Set(
-            completedSessions.map(s => dayjs.utc(s.startedAt).format('YYYY-MM-DD'))
-        )
+        const completedDates = new Set(completedSessions.map(s => s.localDate))
 
         let streak = 0
         let cursor = parsedDate

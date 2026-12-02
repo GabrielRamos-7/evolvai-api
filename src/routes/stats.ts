@@ -5,6 +5,7 @@ import { ErrorSchema, GetStatsSchema } from "../schemas/index.js"
 import { GetStats } from "../usecases/get-stats.js"
 import { fromNodeHeaders } from "better-auth/node"
 import { auth } from "../lib/auth.js"
+import { getRequestTimeZone } from "../lib/timezone.js"
 
 export const statsRoutes = async (app: FastifyInstance) => {
     app.withTypeProvider<ZodTypeProvider>().route({
@@ -33,6 +34,7 @@ export const statsRoutes = async (app: FastifyInstance) => {
                     userId: session.user.id,
                     from: request.query.from,
                     to: request.query.to,
+                    timeZone: getRequestTimeZone(request),
                 })
                 return reply.status(200).send(result)
             } catch (error) {
