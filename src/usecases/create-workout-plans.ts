@@ -40,6 +40,23 @@ export interface OutputDto {
     }>
 }
 
+// A plan covers the whole week: exactly one day per weekday. Home and stats
+// look days up by weekday, so duplicates make the lookup ambiguous and
+// missing weekdays leave gaps in the week.
+function assertEveryWeekDayExactlyOnce(days: InputDto["workoutDays"]) {
+    const seen = new Set<WeekDay>()
+    for (const day of days) {
+        if (seen.has(day.weekDay)) {
+            throw new InvalidWorkoutPlanError(`Weekday ${day.weekDay} appears more than once`)
+        }
+        seen.add(day.weekDay)
+    }
+    const missing = Object.values(WeekDay).filter((weekDay) => !seen.has(weekDay))
+    if (missing.length > 0) {
+        throw new InvalidWorkoutPlanError(`Workout plan must have one day for every weekday; missing: ${missing.join(", ")}`)
+    }
+}
+
 // Rest days must be empty and training days must have something to do.
 // Streak/consistency stats and the UI rely on `isRest` alone, so a day whose
 // flag disagrees with its content silently corrupts them.
@@ -66,6 +83,7 @@ function assertWorkoutDaysAreConsistent(days: InputDto["workoutDays"]) {
 
 export class CreateWorkoutPlan {
     async execute(dto: InputDto): Promise<OutputDto> {
+        assertEveryWeekDayExactlyOnce(dto.workoutDays)
         assertWorkoutDaysAreConsistent(dto.workoutDays)
         return prisma.$transaction(async (tx) => {
             await tx.workoutPlan.updateMany({
