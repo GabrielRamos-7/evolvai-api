@@ -5,35 +5,61 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-# Start dev server with hot reload
+# Local Postgres (docker-compose)
+docker compose up -d
+
+# Start dev server with hot reload (pino-pretty logs)
 npm run dev
+
+# Build (prisma generate + tsc → dist/) and run production build
+npm run build
+npm run start
+
+# Type-check only
+npx tsc --noEmit
 
 # Prisma: generate client after schema changes
 npx prisma generate
 
-# Prisma: create and apply migrations
+# Prisma: create and apply migrations (dev)
 npx prisma migrate dev --name <migration-name>
 
 # Prisma: apply migrations in production
 npx prisma migrate deploy
+
+# LOCAL-ONLY demo data (never against production)
+npx tsx scripts/simulate-week.ts   # seed an active plan + session history
+npx tsx scripts/cleanup-seed.ts    # delete the seeded user's plans
 ```
 
-There is no build, lint, or test script configured in package.json yet.
+There is no test or lint script yet (an `eslint.config.js` exists; run `npx eslint .` manually). Node 24 is required (`engines`).
 
 ## Architecture
 
-This is a **Fastify + TypeScript** REST API for workout plan management, using ESM modules (`"type": "module"`).
+**Fastify 5 + TypeScript** REST API (ESM, `"type": "module"`) for the Evolv workout app. The frontend lives in the sibling repo `../gestao-treinos-frontend`.
 
 ### Tech Stack
 - **Fastify 5** with `fastify-type-provider-zod` for request/response validation
-- **Prisma 7** with PostgreSQL via `@prisma/adapter-pg` (driver adapter pattern, not the default Prisma client)
-- **better-auth** for authentication (email/password), mounted at `/api/auth/*`
+- **Prisma 7** with PostgreSQL via `@prisma/adapter-pg` (driver adapter pattern)
+- **better-auth** — email/password and **Google OAuth**, mounted at `/api/auth/*`
 - **Zod v4** (`zod/v4` import) for schemas
-- **Scalar** (`@scalar/fastify-api-reference`) for API docs at `/docs`, serving both the app's OpenAPI spec and better-auth's generated schema
+- **Vercel AI SDK** (`ai` + `@ai-sdk/google`, Gemini) for the AI trainer chat
+- **dayjs** for date handling
+- **Scalar** (`@scalar/fastify-api-reference`) at `/docs`, serving the app's OpenAPI spec (`/swagger.json`) and better-auth's generated schema
+
+### Routes (registered with prefixes in `src/index.ts`)
+| Prefix | File | Purpose |
+|--------|------|---------|
+| `/workout-plans` | `routes/workout-plan.ts` | List/get/create plans, get a workout day, start (POST) / update (PATCH) sessions |
+| `/home` | `routes/home.ts` | `GET /:date` — home screen data |
+| `/stats` | `routes/stats.ts` | `GET /` — user workout stats |
+| `/users` | `routes/user.ts` | `GET/PUT /me` — user training data (weight, height, age, body fat) |
+| `/ai` | `routes/ai.ts` | `POST /` — streaming AI trainer chat |
+| `/api/auth/*` | `src/index.ts` | Hand-written bridge to `auth.handler` |
 
 ### Key Patterns
 
-**Route structure**: Each resource gets its own file in `src/routes/`, registered with a prefix in `src/index.ts`. Routes use `app.withTypeProvider<ZodTypeProvider>()` for type-safe request/response. Every route schema must include `tags` and `summary` fields for OpenAPI docs, e.g.:
+**Route structure**: Routes use `app.withTypeProvider<ZodTypeProvider>()`. Every route schema must include `tags` and `summary` for the OpenAPI docs (the frontend generates its client from this spec, so response schemas matter):
 ```ts
 schema: {
   tags: ['Workout Plan'],
@@ -42,25 +68,43 @@ schema: {
 }
 ```
 
-**Use case pattern**: Business logic lives in `src/usecases/` as classes with an `execute(dto)` method. Routes instantiate and call these directly.
+**Use case pattern**: Business logic lives in `src/usecases/` as classes with an `execute(dto)` method. Routes (and AI tools) instantiate and call them directly.
 
 **Schemas**: Zod schemas in `src/schemas/index.ts` are shared between route validation and response serialization.
 
-**Auth**: Session validation in route handlers calls `auth.api.getSession({ headers: fromNodeHeaders(request.headers) })` from better-auth. Returns `null` if unauthenticated.
+**Auth**: Route handlers validate the session with `auth.api.getSession({ headers: fromNodeHeaders(request.headers) })`; it returns `null` when unauthenticated → respond 401.
 
-**Prisma client**: Generated into `src/generated/prisma/` (not the default `node_modules/.prisma`). Import from `../generated/prisma/client.js`. The singleton is in `src/lib/db.ts`.
+**Auth handler bridge** (`/api/auth/*` in `src/index.ts`): converts the Fastify request to a Fetch `Request` (protocol from `x-forwarded-proto`), and forwards the response. Set-Cookie headers must be forwarded via `response.headers.getSetCookie()` as an array (not `forEach`, which comma-joins them), and 3xx OAuth redirects must keep those cookies before `reply.redirect`. Be careful editing this — it was the source of several production login bugs.
 
-**Error handling**: Custom error classes in `src/errors/index.ts` (e.g., `NotFoundError`). Routes catch these and map to HTTP status codes.
+**AI chat** (`src/routes/ai.ts`): `streamText` with a long Portuguese system prompt (persona, split rules, exercise library, cover image URLs) and tools that wrap use cases: `getUserTrainData`, `updateUserTrainData`, `getWorkoutPlans`, `createWorkoutPlan`. Plans created by the AI must have exactly 7 days (MONDAY–SUNDAY; rest days use `isRest: true`, no exercises, duration 0). Tool names are mirrored in the frontend's chat UI labels — keep them in sync.
+
+**Prisma client**: Generated into `src/generated/prisma/` (gitignored). Import from `../generated/prisma/client.js` / `enums.js`. Singleton in `src/lib/db.ts`.
+
+**Error handling**: Custom error classes in `src/errors/index.ts` (`NotFoundError`, `WorkoutPlanNotActiveError`, `ConflictError`). Routes catch these and map them to HTTP status codes (404, 422, 409) with a `{ error, code }` body; anything else is a 500. Unauthenticated requests get `401 { error: "Unauthorized", code: "UNAUTHORIZED" }`.
+
+**Env**: `src/lib/env.ts` validates `process.env` with Zod at startup and exports `env`. URL vars are normalized (trimmed, trailing slashes stripped). Always read config through `env`, not `process.env`.
 
 ### Data Model
-- `User` owns many `WorkoutPlan`s
-- `WorkoutPlan` has many `WorkoutDay`s (with `isActive` flag — only one plan active at a time per user)
-- `WorkoutDay` has many `WorkoutExercise`s and `WorkoutSession`s
-- All cascade on delete
+- `User` owns many `WorkoutPlan`s and has optional training data (`weightInGrams`, `heightInCentimeters`, `age`, `bodyFatPercentage`)
+- `WorkoutPlan` has many `WorkoutDay`s (`isActive` flag — only one active plan per user)
+- `WorkoutDay` (one per `WeekDay`, `isRest`, `estimatedDurationInSeconds`, `coverImageUrl`) has many `WorkoutExercise`s and `WorkoutSession`s
+- `WorkoutSession` has `startedAt` / nullable `completedAt` (timestamptz)
+- `Session`, `Account`, `Verification` are better-auth tables
+- All relations cascade on delete
 
 ### Environment Variables
+See `.env.example`.
 - `DATABASE_URL` — PostgreSQL connection string
-- `port` — server port (note: lowercase)
+- `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` — better-auth secret and the API's public base URL (also used as the OpenAPI server URL)
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` — Google OAuth
+- `GOOGLE_GENERATIVE_AI_API_KEY` — Gemini
+- `PORT` — server port (default 3000)
+- `FRONTEND_URL` — added to CORS origins and better-auth `trustedOrigins` (`http://localhost:3001` is always allowed)
+- `COOKIE_DOMAIN` — shared parent domain (e.g. `.tryevolvai.com`) enabling cross-subdomain cookies. **Required in production** for login to persist; leave unset locally
+- `NODE_ENV`
+
+### Deployment
+Multi-stage `Dockerfile` (Node 24 alpine) builds to `dist/` and runs `node dist/index.js`. Run `npx prisma migrate deploy` against the production DB when adding migrations.
 
 ## Git Conventions
 
