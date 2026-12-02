@@ -1,6 +1,9 @@
 import dayjs from "dayjs"
+import utc from "dayjs/plugin/utc.js"
 import { prisma } from "../lib/db.js"
 import { NotFoundError } from "../errors/index.js"
+
+dayjs.extend(utc)
 
 export interface InputDto {
     userId: string
@@ -73,8 +76,8 @@ export class GetWorkoutDay {
             sessions: day.sessions.map(s => ({
                 id: s.id,
                 workoutDayId: s.workoutDayId,
-                startedAt: dayjs(s.startedAt).format('YYYY-MM-DD'),
-                completedAt: s.completedAt ? dayjs(s.completedAt).format('YYYY-MM-DD') : undefined,
+                startedAt: dayjs.utc(s.startedAt).format('YYYY-MM-DD'),
+                completedAt: s.completedAt ? dayjs.utc(s.completedAt).format('YYYY-MM-DD') : undefined,
             })),
         }
     }
