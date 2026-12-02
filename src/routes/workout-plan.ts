@@ -9,7 +9,7 @@ import { GetWorkoutPlan } from "../usecases/get-workout-plan.js";
 import { GetWorkoutDay } from "../usecases/get-workout-day.js";
 import { ListWorkoutPlans } from "../usecases/list-workout-plans.js";
 import { fromNodeHeaders } from "better-auth/node";
-import { NotFoundError, WorkoutPlanNotActiveError, ConflictError } from "../errors/index.js";
+import { NotFoundError, WorkoutPlanNotActiveError, ConflictError, InvalidWorkoutPlanError } from "../errors/index.js";
 import { auth } from "../lib/auth.js";
 
 export const workoutPlanRoutes = async (app: FastifyInstance) => {
@@ -121,6 +121,12 @@ export const workoutPlanRoutes = async (app: FastifyInstance) => {
           return reply.status(201).send(result)
          } catch (error) {
           app.log.error(error)
+          if (error instanceof InvalidWorkoutPlanError) {
+            return reply.status(400).send({
+              error: error.message,
+              code: "INVALID_WORKOUT_PLAN"
+            })
+          }
           if (error instanceof NotFoundError) {
             return reply.status(404).send({
               error: error.message,

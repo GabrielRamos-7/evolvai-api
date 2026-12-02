@@ -12,6 +12,13 @@ export class WorkoutPlanNotActiveError extends Error {
     }
 }
 
+export class InvalidWorkoutPlanError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = "InvalidWorkoutPlanError"
+    }
+}
+
 export class ConflictError extends Error {
     constructor(message: string) {
         super(message);

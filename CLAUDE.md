@@ -80,7 +80,7 @@ schema: {
 
 **Prisma client**: Generated into `src/generated/prisma/` (gitignored). Import from `../generated/prisma/client.js` / `enums.js`. Singleton in `src/lib/db.ts`.
 
-**Error handling**: Custom error classes in `src/errors/index.ts` (`NotFoundError`, `WorkoutPlanNotActiveError`, `ConflictError`). Routes catch these and map them to HTTP status codes (404, 422, 409) with a `{ error, code }` body; anything else is a 500. Unauthenticated requests get `401 { error: "Unauthorized", code: "UNAUTHORIZED" }`.
+**Error handling**: Custom error classes in `src/errors/index.ts` (`NotFoundError`, `WorkoutPlanNotActiveError`, `ConflictError`, `InvalidWorkoutPlanError`). Routes catch these and map them to HTTP status codes (404, 422, 409, 400) with a `{ error, code }` body; anything else is a 500. Unauthenticated requests get `401 { error: "Unauthorized", code: "UNAUTHORIZED" }`.
 
 **Env**: `src/lib/env.ts` validates `process.env` with Zod at startup and exports `env`. URL vars are normalized (trimmed, trailing slashes stripped). Always read config through `env`, not `process.env`.
 

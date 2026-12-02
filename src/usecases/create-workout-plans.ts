@@ -1,6 +1,6 @@
 import { WeekDay } from "../generated/prisma/enums.js"
 import { prisma } from "../lib/db.js"
-import { NotFoundError } from "../errors/index.js"
+import { NotFoundError, InvalidWorkoutPlanError } from "../errors/index.js"
 
 export interface InputDto {
     userId: string
@@ -40,8 +40,33 @@ export interface OutputDto {
     }>
 }
 
+// Rest days must be empty and training days must have something to do.
+// Streak/consistency stats and the UI rely on `isRest` alone, so a day whose
+// flag disagrees with its content silently corrupts them.
+function assertWorkoutDaysAreConsistent(days: InputDto["workoutDays"]) {
+    for (const day of days) {
+        const label = `"${day.name}" (${day.weekDay})`
+        if (day.isRest) {
+            if (day.exercises.length > 0) {
+                throw new InvalidWorkoutPlanError(`Rest day ${label} must not have exercises`)
+            }
+            if (day.estimatedDurationInSeconds !== 0) {
+                throw new InvalidWorkoutPlanError(`Rest day ${label} must have estimatedDurationInSeconds 0`)
+            }
+        } else {
+            if (day.exercises.length === 0) {
+                throw new InvalidWorkoutPlanError(`Training day ${label} must have at least one exercise`)
+            }
+            if (day.estimatedDurationInSeconds < 1) {
+                throw new InvalidWorkoutPlanError(`Training day ${label} must have estimatedDurationInSeconds of at least 1`)
+            }
+        }
+    }
+}
+
 export class CreateWorkoutPlan {
     async execute(dto: InputDto): Promise<OutputDto> {
+        assertWorkoutDaysAreConsistent(dto.workoutDays)
         return prisma.$transaction(async (tx) => {
             await tx.workoutPlan.updateMany({
                 where: { userId: dto.userId, isActive: true },
