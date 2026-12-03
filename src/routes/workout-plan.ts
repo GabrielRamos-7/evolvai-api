@@ -1,7 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod/v4";
-import { ErrorSchema, WorkoutPlanSchema, StartWorkoutSessionSchema, UpdateWorkoutSessionBodySchema, UpdateWorkoutSessionSchema, GetWorkoutPlanSchema, GetWorkoutDaySchema, ListWorkoutPlansSchema, UpdateWorkoutPlanBodySchema, UpdateWorkoutPlanResponseSchema, UpdateWorkoutDayBodySchema, UpdateWorkoutDayResponseSchema } from "../schemas/index.js";
+import { ErrorSchema, WorkoutPlanSchema, StartWorkoutSessionSchema, UpdateWorkoutSessionBodySchema, UpdateWorkoutSessionSchema, GetWorkoutPlanSchema, GetWorkoutDaySchema, ListWorkoutPlansSchema, UpdateWorkoutPlanBodySchema, UpdateWorkoutPlanResponseSchema, UpdateWorkoutDayBodySchema, UpdateWorkoutDayResponseSchema, WorkoutExerciseSchema, CreateWorkoutExerciseBodySchema, UpdateWorkoutExerciseBodySchema } from "../schemas/index.js";
 import { CreateWorkoutPlan } from "../usecases/create-workout-plans.js";
 import { StartWorkoutSession } from "../usecases/start-workout-session.js";
 import { UpdateWorkoutSession } from "../usecases/update-workout-session.js";
@@ -15,6 +15,8 @@ import { getRequestTimeZone } from "../lib/timezone.js";
 import { UpdateWorkoutPlan } from "../usecases/update-workout-plan.js";
 import { DeleteWorkoutPlan } from "../usecases/delete-workout-plan.js";
 import { UpdateWorkoutDay } from "../usecases/update-workout-day.js";
+import { CreateWorkoutExercise } from "../usecases/create-workout-exercise.js";
+import { UpdateWorkoutExercise } from "../usecases/update-workout-exercise.js";
 
 export const workoutPlanRoutes = async (app: FastifyInstance) => {
     app.withTypeProvider<ZodTypeProvider>().route({
@@ -395,6 +397,93 @@ export const workoutPlanRoutes = async (app: FastifyInstance) => {
                     workoutPlanId: request.params.workoutPlanId,
                     workoutDayId: request.params.workoutDayId,
                     timeZone: getRequestTimeZone(request),
+                })
+                return reply.status(200).send(result)
+            } catch (error) {
+                app.log.error(error)
+                if (error instanceof NotFoundError) {
+                    return reply.status(404).send({ error: error.message, code: "NOT_FOUND_ERROR" })
+                }
+                return reply.status(500).send({ error: "internal_server_error", code: "INTERNAL_SERVER_ERROR" })
+            }
+        }
+    })
+
+    app.withTypeProvider<ZodTypeProvider>().route({
+        method: 'POST',
+        url: '/:workoutPlanId/days/:workoutDayId/exercises',
+        schema: {
+            operationId: 'createWorkoutExercise',
+            tags: ['Workout Plan'],
+            summary: 'Create workout exercise',
+            params: z.object({ workoutPlanId: z.uuid(), workoutDayId: z.uuid() }),
+            body: CreateWorkoutExerciseBodySchema,
+            response: {
+                201: WorkoutExerciseSchema,
+                400: ErrorSchema,
+                401: ErrorSchema,
+                404: ErrorSchema,
+                500: ErrorSchema,
+            }
+        },
+        handler: async (request, reply) => {
+            try {
+                const session = await auth.api.getSession({
+                    headers: fromNodeHeaders(request.headers)
+                })
+                if (!session) {
+                    return reply.status(401).send({ error: "Unauthorized", code: "UNAUTHORIZED" })
+                }
+                const result = await new CreateWorkoutExercise().execute({
+                    userId: session.user.id,
+                    workoutPlanId: request.params.workoutPlanId,
+                    workoutDayId: request.params.workoutDayId,
+                    ...request.body,
+                })
+                return reply.status(201).send(result)
+            } catch (error) {
+                app.log.error(error)
+                if (error instanceof InvalidWorkoutPlanError) {
+                    return reply.status(400).send({ error: error.message, code: "INVALID_WORKOUT_PLAN" })
+                }
+                if (error instanceof NotFoundError) {
+                    return reply.status(404).send({ error: error.message, code: "NOT_FOUND_ERROR" })
+                }
+                return reply.status(500).send({ error: "internal_server_error", code: "INTERNAL_SERVER_ERROR" })
+            }
+        }
+    })
+
+    app.withTypeProvider<ZodTypeProvider>().route({
+        method: 'PATCH',
+        url: '/:workoutPlanId/days/:workoutDayId/exercises/:exerciseId',
+        schema: {
+            operationId: 'updateWorkoutExercise',
+            tags: ['Workout Plan'],
+            summary: 'Update workout exercise',
+            params: z.object({ workoutPlanId: z.uuid(), workoutDayId: z.uuid(), exerciseId: z.uuid() }),
+            body: UpdateWorkoutExerciseBodySchema,
+            response: {
+                200: WorkoutExerciseSchema,
+                401: ErrorSchema,
+                404: ErrorSchema,
+                500: ErrorSchema,
+            }
+        },
+        handler: async (request, reply) => {
+            try {
+                const session = await auth.api.getSession({
+                    headers: fromNodeHeaders(request.headers)
+                })
+                if (!session) {
+                    return reply.status(401).send({ error: "Unauthorized", code: "UNAUTHORIZED" })
+                }
+                const result = await new UpdateWorkoutExercise().execute({
+                    userId: session.user.id,
+                    workoutPlanId: request.params.workoutPlanId,
+                    workoutDayId: request.params.workoutDayId,
+                    exerciseId: request.params.exerciseId,
+                    ...request.body,
                 })
                 return reply.status(200).send(result)
             } catch (error) {

@@ -50,7 +50,7 @@ There is no test or lint script yet (an `eslint.config.js` exists; run `npx esli
 ### Routes (registered with prefixes in `src/index.ts`)
 | Prefix | File | Purpose |
 |--------|------|---------|
-| `/workout-plans` | `routes/workout-plan.ts` | List/get/create plans, get a workout day, start (POST) / update (PATCH) sessions |
+| `/workout-plans` | `routes/workout-plan.ts` | List/get/create/update/delete plans, get/update a workout day, create (POST) / update (PATCH) a single exercise under `/:planId/days/:dayId/exercises`, start (POST) / update (PATCH) sessions |
 | `/home` | `routes/home.ts` | `GET /:date` — home screen data |
 | `/stats` | `routes/stats.ts` | `GET /` — user workout stats |
 | `/users` | `routes/user.ts` | `GET/PUT /me` — user training data (weight, height, age, body fat) |
@@ -76,7 +76,7 @@ schema: {
 
 **Auth handler bridge** (`/api/auth/*` in `src/index.ts`): converts the Fastify request to a Fetch `Request` (protocol from `x-forwarded-proto`), and forwards the response. Set-Cookie headers must be forwarded via `response.headers.getSetCookie()` as an array (not `forEach`, which comma-joins them), and 3xx OAuth redirects must keep those cookies before `reply.redirect`. Be careful editing this — it was the source of several production login bugs.
 
-**AI chat** (`src/routes/ai.ts`): `streamText` with a long Portuguese system prompt (persona, split rules, exercise library, cover image URLs) and tools that wrap use cases: `getUserTrainData`, `updateUserTrainData`, `getWorkoutPlans`, `createWorkoutPlan`. Plans created by the AI must have exactly 7 days (MONDAY–SUNDAY; rest days use `isRest: true`, no exercises, duration 0). Tool names are mirrored in the frontend's chat UI labels — keep them in sync.
+**AI chat** (`src/routes/ai.ts`): `streamText` with a long Portuguese system prompt (persona, split rules, exercise library, cover image URLs) and tools that wrap use cases: `getUserTrainData`, `updateUserTrainData`, `getWorkoutPlans`, `createWorkoutPlan`, `updateWorkoutPlan`, `createWorkoutExercise`, `updateWorkoutExercise` (the exercise tools take ids from `getWorkoutPlans`). Plans created by the AI must have exactly 7 days (MONDAY–SUNDAY; rest days use `isRest: true`, no exercises, duration 0). Tool names are mirrored in the frontend's chat UI labels — keep them in sync.
 
 **Timezones**: Dates are always the *user's* calendar date, never the server's or UTC. The frontend sends the user's IANA timezone in an `x-timezone` header (read with `getRequestTimeZone(request)` from `src/lib/timezone.ts`; invalid/missing → UTC). `WorkoutSession.localDate` (YYYY-MM-DD) is stored when a session starts, computed in that timezone, and is what stats, streaks, the home week view and the "one session per plan day per day" rule use. Never derive a day from `startedAt` with UTC math. `dayjs.utc(dateString)` is fine only as calendar arithmetic on a date string. The `date`/`from`/`to` params of `/home` and `/stats` are the user's local dates, supplied by the client.
 

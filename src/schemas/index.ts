@@ -208,3 +208,38 @@ export const UpdateWorkoutDayResponseSchema = z.object({
         })
     ),
 })
+
+
+export const WorkoutExerciseSchema = z.object({
+    id: z.uuid(),
+    workoutDayId: z.uuid(),
+    name: z.string(),
+    order: z.number(),
+    sets: z.number(),
+    reps: z.number(),
+    weightInKilograms: z.number(),
+    restTimeInSeconds: z.number(),
+})
+
+export const CreateWorkoutExerciseBodySchema = z.object({
+    name: z.string().trim().min(1),
+    sets: z.number().int().min(1),
+    reps: z.number().int().min(1),
+    restTimeInSeconds: z.number().int().min(1),
+    weightInKilograms: z.number().int().min(0).optional(),
+    // Position in the day (starts at 1). Omit to append at the end.
+    order: z.number().int().min(1).optional(),
+})
+
+export const UpdateWorkoutExerciseBodySchema = z
+    .object({
+        name: z.string().trim().min(1).optional(),
+        order: z.number().int().min(1).optional(),
+        sets: z.number().int().min(1).optional(),
+        reps: z.number().int().min(1).optional(),
+        weightInKilograms: z.number().int().min(0).optional(),
+        restTimeInSeconds: z.number().int().min(1).optional(),
+    })
+    .refine((body) => Object.values(body).some((value) => value !== undefined), {
+        message: "At least one field must be provided",
+    })

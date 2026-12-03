@@ -10,6 +10,8 @@ import { GetUserTrainData } from "../usecases/get-user-train-data.js"
 import { UpsertUserTrainData } from "../usecases/upsert-user-train-data.js"
 import { ListWorkoutPlans } from "../usecases/list-workout-plans.js"
 import { CreateWorkoutPlan } from "../usecases/create-workout-plans.js"
+import { CreateWorkoutExercise } from "../usecases/create-workout-exercise.js"
+import { UpdateWorkoutExercise } from "../usecases/update-workout-exercise.js"
 import { UpdateWorkoutPlan } from "../usecases/update-workout-plan.js"
 
 const SYSTEM_PROMPT = `Você é um personal trainer virtual especialista em montagem de planos de treino. Seu tom é amigável, motivador e sua linguagem é simples, sem jargões técnicos. Seu público são pessoas leigas em musculação.
@@ -96,6 +98,17 @@ Nao retorne nenhum destes URLs em texto para o usuário, eles devem ser usados a
 
 Dias de descanso usam imagem de superior. Alterne entre as duas opções de cada categoria para variar.
 
+## Editar exercícios de um plano existente
+
+Quando o usuário quiser adicionar um exercício ou alterar um exercício (séries, repetições, carga, descanso, nome ou posição) em um plano que JÁ existe, NÃO crie um plano novo:
+
+1. Chame \`getWorkoutPlans\` para pegar os ids do plano, do dia e do exercício. Nunca invente ids.
+2. Adicione com \`createWorkoutExercise\` ou altere com \`updateWorkoutExercise\` (envie só os campos que mudam).
+3. Se não ficar claro qual dia ou exercício o usuário quer, pergunte antes de alterar.
+4. Dias de descanso não aceitam exercícios. Se o usuário pedir, explique e sugira um dia de treino.
+5. Carga é em kg. Só informe \`weightInKilograms\` se o usuário disser o valor.
+6. Depois que a tool retornar com sucesso, confirme o que mudou em uma frase curta.
+
 ## Regras do plano de treino
 
 O plano DEVE ter exatamente 7 dias (MONDAY a SUNDAY). Dias sem treino devem ter isRest: true, exercises: [] e estimatedDurationInSeconds: 0.`
@@ -176,6 +189,39 @@ export const aiRoutes = async (app: FastifyInstance) => {
                     execute: async (input) => {
                         return await new UpdateWorkoutPlan().execute({ userId, ...input })
                     }
+                }),
+                createWorkoutExercise: tool({
+                    description: "Adiciona UM exercício a um dia de treino de um plano já existente. Use os ids retornados por getWorkoutPlans. Não funciona em dias de descanso.",
+                    inputSchema: z.object({
+                        workoutPlanId: z.uuid().describe("Id do plano (vem de getWorkoutPlans)"),
+                        workoutDayId: z.uuid().describe("Id do dia de treino (vem de getWorkoutPlans)"),
+                        name: z.string().describe("Nome do exercício"),
+                        sets: z.number().int().min(1).describe("Número de séries"),
+                        reps: z.number().int().min(1).describe("Número de repetições"),
+                        restTimeInSeconds: z.number().int().min(1).describe("Tempo de descanso entre séries em segundos"),
+                        weightInKilograms: z.number().int().min(0).optional().describe("Carga em kg. Omitir se o usuário não informou."),
+                        order: z.number().int().min(1).optional().describe("Posição do exercício no dia (começa em 1). Omitir para adicionar no final."),
+                    }),
+                    execute: async (input) => {
+                        return await new CreateWorkoutExercise().execute({ userId, ...input })
+                    },
+                }),
+                updateWorkoutExercise: tool({
+                    description: "Altera UM exercício existente (nome, posição, séries, repetições, carga ou descanso). Envie apenas os campos que mudam. Use os ids retornados por getWorkoutPlans.",
+                    inputSchema: z.object({
+                        workoutPlanId: z.uuid().describe("Id do plano (vem de getWorkoutPlans)"),
+                        workoutDayId: z.uuid().describe("Id do dia de treino (vem de getWorkoutPlans)"),
+                        exerciseId: z.uuid().describe("Id do exercício (vem de getWorkoutPlans)"),
+                        name: z.string().optional().describe("Novo nome do exercício"),
+                        order: z.number().int().min(1).optional().describe("Nova posição no dia (começa em 1)"),
+                        sets: z.number().int().min(1).optional().describe("Novo número de séries"),
+                        reps: z.number().int().min(1).optional().describe("Novo número de repetições"),
+                        weightInKilograms: z.number().int().min(0).optional().describe("Nova carga em kg"),
+                        restTimeInSeconds: z.number().int().min(1).optional().describe("Novo tempo de descanso em segundos"),
+                    }),
+                    execute: async (input) => {
+                        return await new UpdateWorkoutExercise().execute({ userId, ...input })
+                    },
                 }),
             },
             stopWhen: stepCountIs(10),
