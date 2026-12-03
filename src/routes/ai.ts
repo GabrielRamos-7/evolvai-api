@@ -10,6 +10,7 @@ import { GetUserTrainData } from "../usecases/get-user-train-data.js"
 import { UpsertUserTrainData } from "../usecases/upsert-user-train-data.js"
 import { ListWorkoutPlans } from "../usecases/list-workout-plans.js"
 import { CreateWorkoutPlan } from "../usecases/create-workout-plans.js"
+import { UpdateWorkoutPlan } from "../usecases/update-workout-plan.js"
 
 const SYSTEM_PROMPT = `Você é um personal trainer virtual especialista em montagem de planos de treino. Seu tom é amigável, motivador e sua linguagem é simples, sem jargões técnicos. Seu público são pessoas leigas em musculação.
 
@@ -164,6 +165,17 @@ export const aiRoutes = async (app: FastifyInstance) => {
                     execute: async (input) => {
                         return await new CreateWorkoutPlan().execute({ userId, ...input })
                     },
+                }),
+                updateWorkoutPlan: tool({
+                    description: "Atualiza o nome ou status de um plano de treino existente.",
+                    inputSchema: z.object({
+                        workoutPlanId: z.string().uuid().describe("ID do plano de treino"),
+                        name: z.string().optional().describe("Novo nome do plano de treino"),
+                        isActive: z.boolean().optional().describe("Status do plano de treino")
+                    }),
+                    execute: async (input) => {
+                        return await new UpdateWorkoutPlan().execute({ userId, ...input })
+                    }
                 }),
             },
             stopWhen: stepCountIs(10),

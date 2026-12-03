@@ -158,3 +158,53 @@ export const WorkoutPlanSchema = z.object({
     })
   )
   })
+
+export const UpdateWorkoutPlanBodySchema = z.object({
+    name: z.string().trim().min(1).optional(),
+    isActive: z.boolean().optional()
+})
+
+export const UpdateWorkoutPlanResponseSchema = z.object({
+    id: z.uuid(),
+    name: z.string(),
+    isActive: z.boolean(),
+})
+
+export const UpdateWorkoutDayBodySchema = z.object({
+    name: z.string().trim().min(1).optional(),
+    isRest: z.boolean().optional(),
+    estimatedDurationInSeconds: z.number().int().min(0).optional(),
+    // When provided this is the day's COMPLETE exercise list: items with an id
+    // update that exercise (keeping its id and weight), items without an id are
+    // created, and exercises not listed are deleted.
+    exercises: z.array(
+        z.object({
+            id: z.uuid().optional(),
+            order: z.number().int().min(0),
+            name: z.string().trim().min(1),
+            sets: z.number().int().min(1),
+            reps: z.number().int().min(1),
+            weightInKilograms: z.number().int().min(0).optional(),
+            restTimeInSeconds: z.number().int().min(1),
+        })
+    ).optional(),
+})
+
+export const UpdateWorkoutDayResponseSchema = z.object({
+    id: z.uuid(),
+    workoutPlanId: z.uuid(),
+    name: z.string(),
+    isRest: z.boolean(),
+    estimatedDurationInSeconds: z.number(),
+    exercises: z.array(
+        z.object({
+            id: z.uuid(),
+            order: z.number(),
+            name: z.string(),
+            sets: z.number(),
+            reps: z.number(),
+            weightInKilograms: z.number(),
+            restTimeInSeconds: z.number(),
+        })
+    ),
+})
