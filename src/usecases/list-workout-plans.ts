@@ -23,6 +23,7 @@ export interface OutputDto {
                 order: number
                 sets: number
                 reps: number
+                weightInKilograms: number
                 restTimeInSeconds: number
             }>
         }>
@@ -65,6 +66,7 @@ export class ListWorkoutPlans {
                         order: ex.order,
                         sets: ex.sets,
                         reps: ex.reps,
+                        weightInKilograms: ex.weightInKilograms,
                         restTimeInSeconds: ex.restTimeInSeconds,
                     })),
                 })),

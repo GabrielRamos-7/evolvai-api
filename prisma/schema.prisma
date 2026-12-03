@@ -76,10 +76,12 @@ model WorkoutExercise {
   workoutDay        WorkoutDay @relation(fields: [workoutDayId], references: [id], onDelete: Cascade)
   sets              Int
   reps              Int
+  weightInKilograms Int        @default(0)
   restTimeInSeconds Int
   createdAt         DateTime   @default(now())
   updatedAt         DateTime   @updatedAt
 }
+
 
 model WorkoutSession {
   id           String     @id @default(uuid())
