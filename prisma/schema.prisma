@@ -14,20 +14,21 @@ datasource db {
 }
 
 model User {
-  id            String        @id @default(uuid())
-  workoutPlans  WorkoutPlan[]
-  name          String
-  email         String
-  emailVerified Boolean       @default(false)
-  image         String?
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  sessions      Session[]
-  accounts      Account[]
-  weightInGrams Int?
+  id                  String        @id @default(uuid())
+  workoutPlans        WorkoutPlan[]
+  name                String
+  email               String
+  emailVerified       Boolean       @default(false)
+  image               String?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+  sessions            Session[]
+  accounts            Account[]
+  weightInGrams       Int?
   heightInCentimeters Int?
-  age Int?
-  bodyFatPercentage Float?
+  age                 Int?
+  bodyFatPercentage   Float?
+
   @@unique([email])
   @@map("user")
 }
@@ -78,9 +79,76 @@ model WorkoutExercise {
   reps              Int
   weightInKilograms Int        @default(0)
   restTimeInSeconds Int
+  // Catalog entry this exercise was picked from. Null for exercises that
+  // predate the catalog or are custom. `name` stays a copy, so renaming a
+  // catalog entry does not rewrite existing plans.
+  exerciseId        String?
+  exercise          Exercise?  @relation(fields: [exerciseId], references: [id], onDelete: SetNull)
   createdAt         DateTime   @default(now())
   updatedAt         DateTime   @updatedAt
+
+  @@index([exerciseId])
 }
+
+// Global, curated exercise catalog. The AI picks exercises from here by id.
+// The broad region (ARMS, LEGS...) is NOT stored: it is derived from
+// `primaryMuscle` by a single map in code, so the two levels cannot disagree.
+model Exercise {
+  id               String            @id @default(uuid())
+  slug             String            @unique
+  name             String
+  primaryMuscle    Muscle
+  secondaryMuscles Muscle[]
+  equipment        Equipment
+  mechanic         ExerciseMechanic
+  isActive         Boolean           @default(true)
+  workoutExercises WorkoutExercise[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@index([primaryMuscle])
+}
+
+// Specific muscles. Regions (CHEST, BACK, SHOULDERS, ARMS, LEGS, CORE) are
+// derived from these in code.
+enum Muscle {
+  UPPER_CHEST
+  MID_CHEST
+  LOWER_CHEST
+  LATS
+  UPPER_BACK
+  TRAPS
+  LOWER_BACK
+  FRONT_DELTS
+  SIDE_DELTS
+  REAR_DELTS
+  BICEPS
+  TRICEPS
+  FOREARMS
+  QUADS
+  HAMSTRINGS
+  GLUTES
+  CALVES
+  ADDUCTORS
+  ABDUCTORS
+  ABS
+  OBLIQUES
+}
+
+enum Equipment {
+  BARBELL
+  DUMBBELL
+  MACHINE
+  CABLE
+  BODYWEIGHT
+  SMITH
+}
+
+enum ExerciseMechanic {
+  COMPOUND
+  ISOLATION
+}
+
 
 
 model WorkoutSession {
