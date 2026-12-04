@@ -1,5 +1,6 @@
 import { prisma } from "../lib/db.js"
 import { NotFoundError, InvalidWorkoutPlanError } from "../errors/index.js"
+import { lockDay, currentOrderIds, writeOrder } from "../lib/exercise-order.js"
 
 export interface InputDto {
     userId: string
@@ -49,30 +50,28 @@ export class CreateWorkoutExercise {
         }
 
         return prisma.$transaction(async (tx) => {
-            const last = await tx.workoutExercise.aggregate({
-                where: { workoutDayId: dto.workoutDayId },
-                _max: { order: true },
-            })
-            const nextOrder = (last._max.order ?? 0) + 1
+            await lockDay(tx, dto.workoutDayId)
+            const ids = await currentOrderIds(tx, dto.workoutDayId)
+
             // Never leave a gap: a position past the end just appends.
-            const order = dto.order === undefined ? nextOrder : Math.min(dto.order, nextOrder)
+            const position = Math.min(Math.max(dto.order ?? ids.length + 1, 1), ids.length + 1)
 
-            await tx.workoutExercise.updateMany({
-                where: { workoutDayId: dto.workoutDayId, order: { gte: order } },
-                data: { order: { increment: 1 } },
-            })
-
-            const exercise = await tx.workoutExercise.create({
+            const created = await tx.workoutExercise.create({
                 data: {
                     workoutDayId: dto.workoutDayId,
                     name: dto.name,
-                    order,
+                    order: ids.length + 1,
                     sets: dto.sets,
                     reps: dto.reps,
                     restTimeInSeconds: dto.restTimeInSeconds,
                     ...(dto.weightInKilograms !== undefined && { weightInKilograms: dto.weightInKilograms }),
                 },
             })
+
+            // Insert at the requested position; everything after it moves down.
+            ids.splice(position - 1, 0, created.id)
+            await writeOrder(tx, dto.workoutDayId, ids)
+            const exercise = { ...created, order: position }
 
             return {
                 id: exercise.id,

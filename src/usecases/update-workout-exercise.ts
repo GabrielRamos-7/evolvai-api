@@ -1,5 +1,6 @@
 import { prisma } from "../lib/db.js"
 import { NotFoundError } from "../errors/index.js"
+import { lockDay, currentOrderIds, writeOrder } from "../lib/exercise-order.js"
 
 export interface InputDto {
     userId: string
@@ -46,43 +47,19 @@ export class UpdateWorkoutExercise {
         }
 
         return prisma.$transaction(async (tx) => {
-            let order = current.order
-
-            if (dto.order !== undefined && dto.order !== current.order) {
-                const last = await tx.workoutExercise.aggregate({
-                    where: { workoutDayId: current.workoutDayId },
-                    _max: { order: true },
-                })
+            if (dto.order !== undefined) {
+                await lockDay(tx, current.workoutDayId)
+                // Re-read inside the lock: positions may have moved since the check above.
+                const ids = (await currentOrderIds(tx, current.workoutDayId)).filter((id) => id !== current.id)
                 // Clamp so the sequence never gets a gap.
-                order = Math.min(dto.order, last._max.order ?? current.order)
-
-                if (order > current.order) {
-                    // Moving down the list: whatever sat in between moves up one.
-                    await tx.workoutExercise.updateMany({
-                        where: {
-                            workoutDayId: current.workoutDayId,
-                            id: { not: current.id },
-                            order: { gt: current.order, lte: order },
-                        },
-                        data: { order: { decrement: 1 } },
-                    })
-                } else if (order < current.order) {
-                    // Moving up the list: whatever sat in between moves down one.
-                    await tx.workoutExercise.updateMany({
-                        where: {
-                            workoutDayId: current.workoutDayId,
-                            id: { not: current.id },
-                            order: { gte: order, lt: current.order },
-                        },
-                        data: { order: { increment: 1 } },
-                    })
-                }
+                const position = Math.min(Math.max(dto.order, 1), ids.length + 1)
+                ids.splice(position - 1, 0, current.id)
+                await writeOrder(tx, current.workoutDayId, ids)
             }
 
             const exercise = await tx.workoutExercise.update({
                 where: { id: current.id },
                 data: {
-                    order,
                     ...(dto.name !== undefined && { name: dto.name }),
                     ...(dto.sets !== undefined && { sets: dto.sets }),
                     ...(dto.reps !== undefined && { reps: dto.reps }),

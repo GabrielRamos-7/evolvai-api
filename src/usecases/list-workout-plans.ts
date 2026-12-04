@@ -41,7 +41,7 @@ export class ListWorkoutPlans {
                 workoutDays: {
                     include: {
                         exercises: {
-                            orderBy: { order: 'asc' },
+                            orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
                         },
                     },
                 },

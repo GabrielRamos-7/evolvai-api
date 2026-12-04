@@ -46,7 +46,7 @@ export class GetWorkoutDay {
         const day = await prisma.workoutDay.findFirst({
             where: { id: dto.workoutDayId, workoutPlanId: dto.workoutPlanId },
             include: {
-                exercises: true,
+                exercises: { orderBy: [{ order: "asc" }, { createdAt: "asc" }] },
                 sessions: true,
             }
         })

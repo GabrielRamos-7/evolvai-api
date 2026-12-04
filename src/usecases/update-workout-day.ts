@@ -1,6 +1,7 @@
 import { prisma } from "../lib/db.js"
 import { NotFoundError, InvalidWorkoutPlanError } from "../errors/index.js"
 import { assertDayIsConsistent } from "../lib/workout-day-rules.js"
+import { normalizeOrder, lockDay } from "../lib/exercise-order.js"
 
 export interface InputDto {
     userId: string
@@ -88,10 +89,12 @@ export class UpdateWorkoutDay {
             }
         }
 
-        const exercises = dto.exercises
+        // Positions are renumbered 1..n in the order the client sent them.
+        const exercises = dto.exercises && normalizeOrder(dto.exercises)
 
         const updated = await prisma.$transaction(async (tx) => {
             if (exercises) {
+                await lockDay(tx, day.id)
                 const keepIds = exercises.flatMap((e) => (e.id ? [e.id] : []))
                 await tx.workoutExercise.deleteMany({
                     where: { workoutDayId: day.id, id: { notIn: keepIds } },
@@ -120,7 +123,7 @@ export class UpdateWorkoutDay {
                     ...(dto.isRest !== undefined && { isRest: dto.isRest }),
                     ...(dto.estimatedDurationInSeconds !== undefined && { estimatedDurationInSeconds: dto.estimatedDurationInSeconds }),
                 },
-                include: { exercises: { orderBy: { order: "asc" } } },
+                include: { exercises: { orderBy: [{ order: "asc" }, { createdAt: "asc" }] } },
             })
         })
 

@@ -2,6 +2,7 @@ import { WeekDay } from "../generated/prisma/enums.js"
 import { prisma } from "../lib/db.js"
 import { NotFoundError, InvalidWorkoutPlanError } from "../errors/index.js"
 import { assertDayIsConsistent } from "../lib/workout-day-rules.js"
+import { normalizeOrder } from "../lib/exercise-order.js"
 
 export interface InputDto {
     userId: string
@@ -87,7 +88,7 @@ export class CreateWorkoutPlan {
                             estimatedDurationInSeconds: workoutDay.estimatedDurationInSeconds,
                             coverImageUrl: workoutDay.coverImageUrl,
                             exercises: {
-                                create: workoutDay.exercises.map(exercise => ({
+                                create: normalizeOrder(workoutDay.exercises).map(exercise => ({
                                     name: exercise.name,
                                     order: exercise.order,
                                     sets: exercise.sets,
@@ -104,7 +105,7 @@ export class CreateWorkoutPlan {
             include: {
                 workoutDays: {
                     include: {
-                        exercises: true,
+                        exercises: { orderBy: [{ order: "asc" }, { createdAt: "asc" }] },
                     }
                 }
             }
