@@ -1,12 +1,14 @@
 import { prisma } from "../lib/db.js"
 import { NotFoundError, InvalidWorkoutPlanError } from "../errors/index.js"
 import { lockDay, currentOrderIds, writeOrder } from "../lib/exercise-order.js"
+import { resolveLibraryExercises } from "../lib/library-exercises.js"
 
 export interface InputDto {
     userId: string
     workoutPlanId: string
     workoutDayId: string
-    name: string
+    // Library exercise to add; its name is copied onto the plan row.
+    exerciseId: string
     sets: number
     reps: number
     restTimeInSeconds: number
@@ -49,6 +51,8 @@ export class CreateWorkoutExercise {
             )
         }
 
+        const library = await resolveLibraryExercises(dto.userId, [dto.exerciseId])
+
         return prisma.$transaction(async (tx) => {
             await lockDay(tx, dto.workoutDayId)
             const ids = await currentOrderIds(tx, dto.workoutDayId)
@@ -59,7 +63,8 @@ export class CreateWorkoutExercise {
             const created = await tx.workoutExercise.create({
                 data: {
                     workoutDayId: dto.workoutDayId,
-                    name: dto.name,
+                    name: library.get(dto.exerciseId)!.name,
+                    exerciseId: dto.exerciseId,
                     order: ids.length + 1,
                     sets: dto.sets,
                     reps: dto.reps,

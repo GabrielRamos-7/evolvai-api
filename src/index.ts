@@ -13,6 +13,7 @@ import { homeRoutes } from "./routes/home.js";
 import { statsRoutes } from "./routes/stats.js";
 import { userRoutes } from "./routes/user.js";
 import { aiRoutes } from "./routes/ai.js";
+import { exerciseRoutes } from "./routes/exercise.js";
 
 const app = Fastify({
   logger: true
@@ -73,6 +74,7 @@ await app.register(homeRoutes, { prefix: '/home' })
 await app.register(statsRoutes, { prefix: '/stats' })
 await app.register(userRoutes, { prefix: '/users' })
 await app.register(aiRoutes, { prefix: '/ai' })
+await app.register(exerciseRoutes, { prefix: "/exercises" })
 
 // Declare a route
 

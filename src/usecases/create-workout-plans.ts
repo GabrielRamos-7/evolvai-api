@@ -3,6 +3,7 @@ import { prisma } from "../lib/db.js"
 import { NotFoundError, InvalidWorkoutPlanError } from "../errors/index.js"
 import { assertDayIsConsistent } from "../lib/workout-day-rules.js"
 import { normalizeOrder } from "../lib/exercise-order.js"
+import { resolveLibraryExercises } from "../lib/library-exercises.js"
 
 export interface InputDto {
     userId: string
@@ -15,7 +16,7 @@ export interface InputDto {
         coverImageUrl?: string
         exercises: Array<{
             order: number
-            name: string
+            exerciseId: string
             sets: number
             reps: number
             restTimeInSeconds: number
@@ -69,6 +70,10 @@ export class CreateWorkoutPlan {
     async execute(dto: InputDto): Promise<OutputDto> {
         assertEveryWeekDayExactlyOnce(dto.workoutDays)
         assertWorkoutDaysAreConsistent(dto.workoutDays)
+        const library = await resolveLibraryExercises(
+            dto.userId,
+            dto.workoutDays.flatMap((day) => day.exercises.map((exercise) => exercise.exerciseId)),
+        )
         return prisma.$transaction(async (tx) => {
             await tx.workoutPlan.updateMany({
                 where: { userId: dto.userId, isActive: true },
@@ -89,7 +94,8 @@ export class CreateWorkoutPlan {
                             coverImageUrl: workoutDay.coverImageUrl,
                             exercises: {
                                 create: normalizeOrder(workoutDay.exercises).map(exercise => ({
-                                    name: exercise.name,
+                                    name: library.get(exercise.exerciseId)!.name,
+                                    exerciseId: exercise.exerciseId,
                                     order: exercise.order,
                                     sets: exercise.sets,
                                     reps: exercise.reps,

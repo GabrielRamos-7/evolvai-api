@@ -1,5 +1,5 @@
 import z from "zod"
-import { WeekDay } from "../generated/prisma/enums.js"
+import { WeekDay, ExerciseRegion, Muscle, Equipment, ExerciseMechanic } from "../generated/prisma/enums.js"
 
 export const GetStatsSchema = z.object({
     workoutStreak: z.number(),
@@ -159,6 +159,29 @@ export const WorkoutPlanSchema = z.object({
   )
   })
 
+export const CreateWorkoutPlanBodySchema = z.object({
+    name: z.string().trim().min(1),
+    workoutDays: z.array(
+      z.object({
+        name: z.string().trim().min(1),
+        weekDay: z.enum(WeekDay),
+        isRest: z.boolean().default(false),
+        estimatedDurationInSeconds: z.number().min(0),
+        coverImageUrl: z.url().optional(),
+        exercises: z.array(
+          z.object({
+            order: z.number().min(0),
+            // Must be an exercise from the user's library (GET /exercises).
+            exerciseId: z.uuid(),
+            sets: z.number().min(1),
+            reps: z.number().min(1),
+            restTimeInSeconds: z.number().min(1),
+          })
+        )
+    })
+  )
+})
+
 export const UpdateWorkoutPlanBodySchema = z.object({
     name: z.string().trim().min(1).optional(),
     isActive: z.boolean().optional()
@@ -181,7 +204,8 @@ export const UpdateWorkoutDayBodySchema = z.object({
         z.object({
             id: z.uuid().optional(),
             order: z.number().int().min(0),
-            name: z.string().trim().min(1),
+            // Must be an exercise from the user's library (GET /exercises).
+            exerciseId: z.uuid(),
             sets: z.number().int().min(1),
             reps: z.number().int().min(1),
             weightInKilograms: z.number().int().min(0).optional(),
@@ -222,7 +246,8 @@ export const WorkoutExerciseSchema = z.object({
 })
 
 export const CreateWorkoutExerciseBodySchema = z.object({
-    name: z.string().trim().min(1),
+    // Must be an exercise from the user's library (GET /exercises).
+    exerciseId: z.uuid(),
     sets: z.number().int().min(1),
     reps: z.number().int().min(1),
     restTimeInSeconds: z.number().int().min(1),
@@ -233,12 +258,56 @@ export const CreateWorkoutExerciseBodySchema = z.object({
 
 export const UpdateWorkoutExerciseBodySchema = z
     .object({
-        name: z.string().trim().min(1).optional(),
+        // Swap to another exercise from the user's library.
+        exerciseId: z.uuid().optional(),
         order: z.number().int().min(1).optional(),
         sets: z.number().int().min(1).optional(),
         reps: z.number().int().min(1).optional(),
         weightInKilograms: z.number().int().min(0).optional(),
         restTimeInSeconds: z.number().int().min(1).optional(),
+    })
+    .refine((body) => Object.values(body).some((value) => value !== undefined), {
+        message: "At least one field must be provided",
+    })
+
+
+export const ExerciseSchema = z.object({
+    id: z.uuid(),
+    name: z.string(),
+    region: z.enum(ExerciseRegion),
+    muscles: z.array(z.enum(Muscle)),
+    equipment: z.enum(Equipment),
+    mechanic: z.enum(ExerciseMechanic),
+    // True when the exercise came from the defaults seeded at signup. The user
+    // can still edit or delete it; this only tells the UI where it came from.
+    isDefault: z.boolean(),
+})
+
+export const ListExercisesQuerySchema = z.object({
+    region: z.enum(ExerciseRegion).optional(),
+    muscle: z.enum(Muscle).optional(),
+    // Case-insensitive name search.
+    q: z.string().trim().min(1).optional(),
+})
+
+export const ListExercisesResponseSchema = z.array(ExerciseSchema)
+
+export const CreateExerciseBodySchema = z.object({
+    name: z.string().trim().min(1),
+    region: z.enum(ExerciseRegion),
+    // Subtags: must all belong to `region` (checked in the use case).
+    muscles: z.array(z.enum(Muscle)).min(1),
+    equipment: z.enum(Equipment),
+    mechanic: z.enum(ExerciseMechanic),
+})
+
+export const UpdateExerciseBodySchema = z
+    .object({
+        name: z.string().trim().min(1).optional(),
+        region: z.enum(ExerciseRegion).optional(),
+        muscles: z.array(z.enum(Muscle)).min(1).optional(),
+        equipment: z.enum(Equipment).optional(),
+        mechanic: z.enum(ExerciseMechanic).optional(),
     })
     .refine((body) => Object.values(body).some((value) => value !== undefined), {
         message: "At least one field must be provided",

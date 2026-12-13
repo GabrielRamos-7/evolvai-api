@@ -1,7 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod/v4";
-import { ErrorSchema, WorkoutPlanSchema, StartWorkoutSessionSchema, UpdateWorkoutSessionBodySchema, UpdateWorkoutSessionSchema, GetWorkoutPlanSchema, GetWorkoutDaySchema, ListWorkoutPlansSchema, UpdateWorkoutPlanBodySchema, UpdateWorkoutPlanResponseSchema, UpdateWorkoutDayBodySchema, UpdateWorkoutDayResponseSchema, WorkoutExerciseSchema, CreateWorkoutExerciseBodySchema, UpdateWorkoutExerciseBodySchema } from "../schemas/index.js";
+import { ErrorSchema, WorkoutPlanSchema, CreateWorkoutPlanBodySchema, StartWorkoutSessionSchema, UpdateWorkoutSessionBodySchema, UpdateWorkoutSessionSchema, GetWorkoutPlanSchema, GetWorkoutDaySchema, ListWorkoutPlansSchema, UpdateWorkoutPlanBodySchema, UpdateWorkoutPlanResponseSchema, UpdateWorkoutDayBodySchema, UpdateWorkoutDayResponseSchema, WorkoutExerciseSchema, CreateWorkoutExerciseBodySchema, UpdateWorkoutExerciseBodySchema } from "../schemas/index.js";
 import { CreateWorkoutPlan } from "../usecases/create-workout-plans.js";
 import { StartWorkoutSession } from "../usecases/start-workout-session.js";
 import { UpdateWorkoutSession } from "../usecases/update-workout-session.js";
@@ -98,7 +98,7 @@ export const workoutPlanRoutes = async (app: FastifyInstance) => {
           operationId: 'createWorkoutPlan',
           tags: ['Workout Plan'],
           summary: "Start Workout Plan",
-          body: WorkoutPlanSchema.omit({id: true}),
+          body: CreateWorkoutPlanBodySchema,
           response: {
             201: WorkoutPlanSchema,
             400:  ErrorSchema,
@@ -482,7 +482,7 @@ export const workoutPlanRoutes = async (app: FastifyInstance) => {
                     userId: session.user.id,
                     workoutPlanId: request.params.workoutPlanId,
                     workoutDayId: request.params.workoutDayId,
-                    exerciseId: request.params.exerciseId,
+                    workoutExerciseId: request.params.exerciseId,
                     ...request.body,
                 })
                 return reply.status(200).send(result)

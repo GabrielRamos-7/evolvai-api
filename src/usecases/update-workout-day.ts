@@ -2,6 +2,7 @@ import { prisma } from "../lib/db.js"
 import { NotFoundError, InvalidWorkoutPlanError } from "../errors/index.js"
 import { assertDayIsConsistent } from "../lib/workout-day-rules.js"
 import { normalizeOrder, lockDay } from "../lib/exercise-order.js"
+import { resolveLibraryExercises } from "../lib/library-exercises.js"
 
 export interface InputDto {
     userId: string
@@ -17,7 +18,7 @@ export interface InputDto {
     exercises?: Array<{
         id?: string
         order: number
-        name: string
+        exerciseId: string
         sets: number
         reps: number
         weightInKilograms?: number
@@ -89,6 +90,11 @@ export class UpdateWorkoutDay {
             }
         }
 
+        // Exercises must come from the user's library; names are copied from it.
+        const library = dto.exercises
+            ? await resolveLibraryExercises(dto.userId, dto.exercises.map((e) => e.exerciseId))
+            : undefined
+
         // Positions are renumbered 1..n in the order the client sent them.
         const exercises = dto.exercises && normalizeOrder(dto.exercises)
 
@@ -102,7 +108,8 @@ export class UpdateWorkoutDay {
                 for (const exercise of exercises) {
                     const fields = {
                         order: exercise.order,
-                        name: exercise.name,
+                        name: library!.get(exercise.exerciseId)!.name,
+                        exerciseId: exercise.exerciseId,
                         sets: exercise.sets,
                         reps: exercise.reps,
                         restTimeInSeconds: exercise.restTimeInSeconds,

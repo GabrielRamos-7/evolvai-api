@@ -3,7 +3,7 @@ import { Readable } from "node:stream"
 import { convertToModelMessages, stepCountIs, streamText, tool, UIMessage } from "ai"
 import { google } from "@ai-sdk/google"
 import { z } from "zod/v4"
-import { WeekDay } from "../generated/prisma/enums.js"
+import { WeekDay, ExerciseRegion, Muscle, Equipment, ExerciseMechanic } from "../generated/prisma/enums.js"
 import { fromNodeHeaders } from "better-auth/node"
 import { auth } from "../lib/auth.js"
 import { GetUserTrainData } from "../usecases/get-user-train-data.js"
@@ -13,6 +13,9 @@ import { CreateWorkoutPlan } from "../usecases/create-workout-plans.js"
 import { CreateWorkoutExercise } from "../usecases/create-workout-exercise.js"
 import { UpdateWorkoutExercise } from "../usecases/update-workout-exercise.js"
 import { UpdateWorkoutPlan } from "../usecases/update-workout-plan.js"
+import { ListExercises } from "../usecases/list-exercises.js"
+import { CreateExercise } from "../usecases/create-exercise.js"
+import { REGION_MUSCLES } from "../lib/muscle-regions.js"
 
 const SYSTEM_PROMPT = `Você é um personal trainer virtual especialista em montagem de planos de treino. Seu tom é amigável, motivador e sua linguagem é simples, sem jargões técnicos. Seu público são pessoas leigas em musculação.
 
@@ -57,18 +60,12 @@ Escolha a divisão adequada com base nos dias disponíveis:
 
 ## Biblioteca de exercícios
 
-Ao montar treinos, escolha os exercícios **preferencialmente desta lista**, usando exatamente estes nomes — são exercícios comuns e fáceis de reconhecer por iniciantes. Agrupe os exercícios pelo músculo principal de cada dia. Só use um exercício fora da lista se for realmente necessário, e ainda assim com nome simples e conhecido.
+Cada usuário tem a sua própria biblioteca de exercícios. Você SÓ pode usar exercícios dela.
 
-**Peito:** Supino Reto, Supino Inclinado, Supino Reto com Halteres, Crucifixo, Voador (Peck Deck), Crossover, Flexão de Braço
-**Costas:** Puxada Frontal, Puxada Aberta, Remada Curvada, Remada Baixa, Remada Unilateral (Serrote), Barra Fixa, Pulldown
-**Ombros:** Desenvolvimento com Halteres, Desenvolvimento Militar, Elevação Lateral, Elevação Frontal, Crucifixo Inverso, Encolhimento
-**Bíceps:** Rosca Direta, Rosca Alternada, Rosca Martelo, Rosca Scott, Rosca Concentrada
-**Tríceps:** Tríceps na Polia, Tríceps Corda, Tríceps Testa, Tríceps Francês, Mergulho no Banco
-**Quadríceps:** Agachamento Livre, Agachamento no Smith, Leg Press, Cadeira Extensora, Afundo, Hack Squat
-**Posterior de Coxa:** Stiff, Levantamento Terra Romeno, Mesa Flexora, Cadeira Flexora
-**Glúteos:** Elevação Pélvica, Agachamento Sumô, Cadeira Abdutora, Coice na Polia
-**Panturrilha:** Panturrilha em Pé, Panturrilha Sentado, Panturrilha no Leg Press
-**Abdômen:** Abdominal Supra, Prancha, Elevação de Pernas, Abdominal na Máquina
+- Antes de montar ou alterar qualquer exercício, chame a tool \`getExercises\` (uma vez por conversa basta) e use SOMENTE os \`id\` que ela retornou. Nunca invente ids nem nomes.
+- Cada exercício tem \`region\` (região: peito, costas, ombros, braços, pernas, core) e \`muscles\` (músculos trabalhados). Agrupe os exercícios do dia pelo foco muscular e prefira os que são fáceis de reconhecer por iniciantes.
+- Se realmente faltar um exercício na biblioteca, crie-o com \`createExercise\` e use o id retornado. Só faça isso se for necessário.
+- Se uma tool disser que um exercício não foi encontrado, chame \`getExercises\` de novo e escolha um id válido.
 
 ## ⚠️ REGRA CRÍTICA — Salvar o plano
 
@@ -100,9 +97,9 @@ Dias de descanso usam imagem de superior. Alterne entre as duas opções de cada
 
 ## Editar exercícios de um plano existente
 
-Quando o usuário quiser adicionar um exercício ou alterar um exercício (séries, repetições, carga, descanso, nome ou posição) em um plano que JÁ existe, NÃO crie um plano novo:
+Quando o usuário quiser adicionar um exercício ou alterar um exercício (séries, repetições, carga, descanso, trocar por outro exercício ou posição) em um plano que JÁ existe, NÃO crie um plano novo:
 
-1. Chame \`getWorkoutPlans\` para pegar os ids do plano, do dia e do exercício. Nunca invente ids.
+1. Chame \`getWorkoutPlans\` para pegar os ids do plano, do dia e do exercício dentro do plano (o \`id\` do exercício, que você envia como \`workoutExerciseId\`), e \`getExercises\` para o id do exercício da biblioteca. Nunca invente ids.
 2. Adicione com \`createWorkoutExercise\` ou altere com \`updateWorkoutExercise\` (envie só os campos que mudam).
 3. Se não ficar claro qual dia ou exercício o usuário quer, pergunte antes de alterar.
 4. Dias de descanso não aceitam exercícios. Se o usuário pedir, explique e sugira um dia de treino.
@@ -149,6 +146,26 @@ export const aiRoutes = async (app: FastifyInstance) => {
                         return await new UpsertUserTrainData().execute({ userId, ...input })
                     },
                 }),
+                getExercises: tool({
+                    description: "Lista a biblioteca de exercícios do usuário (id, nome, região, músculos, equipamento, mecânica). Os exercícios de um plano só podem vir daqui: use o id retornado em exerciseId.",
+                    inputSchema: z.object({}),
+                    execute: async () => {
+                        return await new ListExercises().execute({ userId })
+                    },
+                }),
+                createExercise: tool({
+                    description: `Cria um exercício novo na biblioteca do usuário. Use só se faltar um exercício necessário. Os músculos precisam pertencer à região: ${Object.entries(REGION_MUSCLES).map(([region, muscles]) => `${region}: ${muscles.join(", ")}`).join(" | ")}.`,
+                    inputSchema: z.object({
+                        name: z.string().describe("Nome simples e conhecido do exercício"),
+                        region: z.enum(ExerciseRegion).describe("Região do corpo"),
+                        muscles: z.array(z.enum(Muscle)).min(1).describe("Músculos trabalhados, todos dentro da região"),
+                        equipment: z.enum(Equipment).describe("Equipamento"),
+                        mechanic: z.enum(ExerciseMechanic).describe("COMPOUND (composto) ou ISOLATION (isolador)"),
+                    }),
+                    execute: async (input) => {
+                        return await new CreateExercise().execute({ userId, ...input })
+                    },
+                }),
                 getWorkoutPlans: tool({
                     description: "Lista todos os planos de treino do usuário.",
                     inputSchema: z.object({}),
@@ -168,7 +185,7 @@ export const aiRoutes = async (app: FastifyInstance) => {
                             coverImageUrl: z.url().describe("URL da imagem de capa do dia. Usar URLs de superior ou inferior conforme o foco muscular."),
                             exercises: z.array(z.object({
                                 order: z.number().describe("Ordem do exercício no dia (começa em 1)"),
-                                name: z.string().describe("Nome do exercício"),
+                                exerciseId: z.uuid().describe("Id do exercício da biblioteca (vem de getExercises)"),
                                 sets: z.number().describe("Número de séries"),
                                 reps: z.number().describe("Número de repetições"),
                                 restTimeInSeconds: z.number().describe("Tempo de descanso entre séries em segundos"),
@@ -191,11 +208,11 @@ export const aiRoutes = async (app: FastifyInstance) => {
                     }
                 }),
                 createWorkoutExercise: tool({
-                    description: "Adiciona UM exercício a um dia de treino de um plano já existente. Use os ids retornados por getWorkoutPlans. Não funciona em dias de descanso.",
+                    description: "Adiciona UM exercício a um dia de treino de um plano já existente. Use os ids de plano e dia retornados por getWorkoutPlans e o exerciseId retornado por getExercises. Não funciona em dias de descanso.",
                     inputSchema: z.object({
                         workoutPlanId: z.uuid().describe("Id do plano (vem de getWorkoutPlans)"),
                         workoutDayId: z.uuid().describe("Id do dia de treino (vem de getWorkoutPlans)"),
-                        name: z.string().describe("Nome do exercício"),
+                        exerciseId: z.uuid().describe("Id do exercício da biblioteca (vem de getExercises)"),
                         sets: z.number().int().min(1).describe("Número de séries"),
                         reps: z.number().int().min(1).describe("Número de repetições"),
                         restTimeInSeconds: z.number().int().min(1).describe("Tempo de descanso entre séries em segundos"),
@@ -207,12 +224,12 @@ export const aiRoutes = async (app: FastifyInstance) => {
                     },
                 }),
                 updateWorkoutExercise: tool({
-                    description: "Altera UM exercício existente (nome, posição, séries, repetições, carga ou descanso). Envie apenas os campos que mudam. Use os ids retornados por getWorkoutPlans.",
+                    description: "Altera UM exercício existente (troca de exercício, posição, séries, repetições, carga ou descanso). Envie apenas os campos que mudam. Use os ids retornados por getWorkoutPlans (plano, dia, workoutExerciseId) e por getExercises (exerciseId).",
                     inputSchema: z.object({
                         workoutPlanId: z.uuid().describe("Id do plano (vem de getWorkoutPlans)"),
                         workoutDayId: z.uuid().describe("Id do dia de treino (vem de getWorkoutPlans)"),
-                        exerciseId: z.uuid().describe("Id do exercício (vem de getWorkoutPlans)"),
-                        name: z.string().optional().describe("Novo nome do exercício"),
+                        workoutExerciseId: z.uuid().describe("Id do exercício dentro do plano (vem de getWorkoutPlans)"),
+                        exerciseId: z.uuid().optional().describe("Para trocar por outro exercício: id da biblioteca (vem de getExercises). Omitir para manter o atual."),
                         order: z.number().int().min(1).optional().describe("Nova posição no dia (começa em 1)"),
                         sets: z.number().int().min(1).optional().describe("Novo número de séries"),
                         reps: z.number().int().min(1).optional().describe("Novo número de repetições"),

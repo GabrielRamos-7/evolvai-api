@@ -4,6 +4,7 @@ import { openAPI } from "better-auth/plugins";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { prisma } from "./db.js";
 import { env } from "./env.js";
+import { seedUserExercises } from "./seed-user-exercises.js";
 
 export const auth = betterAuth({
     baseURL: env.BETTER_AUTH_URL,
@@ -21,6 +22,21 @@ export const auth = betterAuth({
     database: prismaAdapter(prisma, {
         provider: "postgresql"
     }),
+    databaseHooks: {
+        user: {
+            create: {
+                // Covers email and Google signups. A failure must not block
+                // signup; the backfill script can top up anyone who is missed.
+                after: async (user) => {
+                    try {
+                        await seedUserExercises(user.id)
+                    } catch (error) {
+                        console.error("Failed to seed default exercises for user", user.id, error)
+                    }
+                },
+            },
+        },
+    },
     plugins: [openAPI()],
     advanced: {
         // When frontend and API share a parent domain (e.g. app.evolv.app +

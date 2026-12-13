@@ -24,6 +24,7 @@ model User {
   updatedAt           DateTime      @updatedAt
   sessions            Session[]
   accounts            Account[]
+  exercises           Exercise[]
   weightInGrams       Int?
   heightInCentimeters Int?
   age                 Int?
@@ -79,9 +80,9 @@ model WorkoutExercise {
   reps              Int
   weightInKilograms Int        @default(0)
   restTimeInSeconds Int
-  // Catalog entry this exercise was picked from. Null for exercises that
-  // predate the catalog or are custom. `name` stays a copy, so renaming a
-  // catalog entry does not rewrite existing plans.
+  // Library exercise this was picked from. Null for free-text exercises or
+  // after the library entry is deleted. `name` stays a copy, so renaming or
+  // deleting a library exercise never rewrites existing plans.
   exerciseId        String?
   exercise          Exercise?  @relation(fields: [exerciseId], references: [id], onDelete: SetNull)
   createdAt         DateTime   @default(now())
@@ -90,27 +91,40 @@ model WorkoutExercise {
   @@index([exerciseId])
 }
 
-// Global, curated exercise catalog. The AI picks exercises from here by id.
-// The broad region (ARMS, LEGS...) is NOT stored: it is derived from
-// `primaryMuscle` by a single map in code, so the two levels cannot disagree.
+// A user's own exercise library. Seeded with a copy of the defaults when the
+// user is created, so every row is safe to edit or delete. `slug` marks rows
+// that came from the defaults (null for ones the user created), which lets new
+// defaults be added to existing users later without duplicating.
 model Exercise {
   id               String            @id @default(uuid())
-  slug             String            @unique
+  userId           String
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  slug             String?
   name             String
-  primaryMuscle    Muscle
-  secondaryMuscles Muscle[]
+  // Two-level tag: the broad region, then the specific muscles (subtags) inside
+  // it. Every muscle must belong to the region (see lib/muscle-regions.ts).
+  region           ExerciseRegion
+  muscles          Muscle[]
   equipment        Equipment
   mechanic         ExerciseMechanic
-  isActive         Boolean           @default(true)
   workoutExercises WorkoutExercise[]
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
-  @@index([primaryMuscle])
+  @@unique([userId, slug])
+  @@index([userId, region])
 }
 
-// Specific muscles. Regions (CHEST, BACK, SHOULDERS, ARMS, LEGS, CORE) are
-// derived from these in code.
+enum ExerciseRegion {
+  CHEST
+  BACK
+  SHOULDERS
+  ARMS
+  LEGS
+  CORE
+}
+
+// Specific muscles, the subtags of a region.
 enum Muscle {
   UPPER_CHEST
   MID_CHEST
