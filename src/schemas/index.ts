@@ -204,8 +204,9 @@ export const UpdateWorkoutDayBodySchema = z.object({
         z.object({
             id: z.uuid().optional(),
             order: z.number().int().min(0),
-            // Must be an exercise from the user's library (GET /exercises).
-            exerciseId: z.uuid(),
+            // An exercise from the user's library (GET /exercises). Required for
+            // new items; omit on items with an id to keep their current exercise.
+            exerciseId: z.uuid().optional(),
             sets: z.number().int().min(1),
             reps: z.number().int().min(1),
             weightInKilograms: z.number().int().min(0).optional(),

@@ -18,7 +18,10 @@ export interface InputDto {
     exercises?: Array<{
         id?: string
         order: number
-        exerciseId: string
+        // Library exercise. Required for new items. Optional for existing ones:
+        // omitted keeps the row's current name and link (including rows from
+        // before the library, which have none); given relinks and re-copies the name.
+        exerciseId?: string
         sets: number
         reps: number
         weightInKilograms?: number
@@ -88,11 +91,19 @@ export class UpdateWorkoutDay {
                 }
                 seen.add(exercise.id)
             }
+            for (const exercise of dto.exercises) {
+                if (!exercise.id && !exercise.exerciseId) {
+                    throw new InvalidWorkoutPlanError("New exercises must have an exerciseId from your library")
+                }
+            }
         }
 
         // Exercises must come from the user's library; names are copied from it.
         const library = dto.exercises
-            ? await resolveLibraryExercises(dto.userId, dto.exercises.map((e) => e.exerciseId))
+            ? await resolveLibraryExercises(
+                  dto.userId,
+                  dto.exercises.flatMap((e) => (e.exerciseId ? [e.exerciseId] : [])),
+              )
             : undefined
 
         // Positions are renumbered 1..n in the order the client sent them.
@@ -108,8 +119,10 @@ export class UpdateWorkoutDay {
                 for (const exercise of exercises) {
                     const fields = {
                         order: exercise.order,
-                        name: library!.get(exercise.exerciseId)!.name,
-                        exerciseId: exercise.exerciseId,
+                        ...(exercise.exerciseId !== undefined && {
+                            name: library!.get(exercise.exerciseId)!.name,
+                            exerciseId: exercise.exerciseId,
+                        }),
                         sets: exercise.sets,
                         reps: exercise.reps,
                         restTimeInSeconds: exercise.restTimeInSeconds,
@@ -118,7 +131,11 @@ export class UpdateWorkoutDay {
                     if (exercise.id) {
                         await tx.workoutExercise.update({ where: { id: exercise.id }, data: fields })
                     } else {
-                        await tx.workoutExercise.create({ data: { ...fields, workoutDayId: day.id } })
+                        // Checked above: new items always carry an exerciseId.
+                        const exerciseId = exercise.exerciseId!
+                        await tx.workoutExercise.create({
+                            data: { ...fields, name: library!.get(exerciseId)!.name, exerciseId, workoutDayId: day.id },
+                        })
                     }
                 }
             }
